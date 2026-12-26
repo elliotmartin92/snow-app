@@ -1233,23 +1233,65 @@
         return Array.isArray(json) ? json : [json];
       }
 
-      async function fetchSnodasPoint(lat, lon) {
+      const SNODAS_CACHE_KEY = "snowbase_snodas_cache_v1";
+      const SNODAS_TTL_MS = 60 * 60 * 1000; // SNODAS updates once daily (06:00 UTC)
+
+      function readSnodasCache() {
+        try {
+          const raw = localStorage.getItem(SNODAS_CACHE_KEY);
+          return raw ? JSON.parse(raw) : {};
+        } catch { return {}; }
+      }
+
+      function writeSnodasCache(cache) {
+        try { localStorage.setItem(SNODAS_CACHE_KEY, JSON.stringify(cache)); } catch {}
+      }
+
+      function snodasCacheKey(lat, lon) {
+        return `${lat.toFixed(4)},${lon.toFixed(4)}`;
+      }
+
+      function getCachedSnodas(lat, lon) {
+        const entry = readSnodasCache()[snodasCacheKey(lat, lon)];
+        if (!entry || !entry.ts) return null;
+        if (Date.now() - entry.ts > SNODAS_TTL_MS) return null;
+        return entry.data;
+      }
+
+      function setCachedSnodas(lat, lon, data) {
+        const cache = readSnodasCache();
+        cache[snodasCacheKey(lat, lon)] = { ts: Date.now(), data };
+        // Keep cache bounded to 50 entries
+        const keys = Object.keys(cache);
+        if (keys.length > 50) {
+          keys.sort((a, b) => (cache[a].ts || 0) - (cache[b].ts || 0))
+            .slice(0, keys.length - 50)
+            .forEach(k => delete cache[k]);
+        }
+        writeSnodasCache(cache);
+      }
+
+      async function fetchSnodasPoint(lat, lon, { force = false } = {}) {
+        if (!force) {
+          const cached = getCachedSnodas(lat, lon);
+          if (cached) return { ...cached, cached: true };
+        }
+
         const extent = `${(lon - 0.05).toFixed(4)},${(lat - 0.05).toFixed(4)},${(lon + 0.05).toFixed(4)},${(lat + 0.05).toFixed(4)}`;
         const geometry = JSON.stringify({ x: lon, y: lat, spatialReference: { wkid: 4326 } });
 
-        const makeUrl = (layerId) => {
-          const u = new URL(`${NOAA_BASE}/identify`);
-          u.searchParams.set("f", "json");
-          u.searchParams.set("geometry", geometry);
-          u.searchParams.set("geometryType", "esriGeometryPoint");
-          u.searchParams.set("sr", "4326");
-          u.searchParams.set("layers", `all:${layerId}`);
-          u.searchParams.set("tolerance", "1");
-          u.searchParams.set("mapExtent", extent);
-          u.searchParams.set("imageDisplay", "400,400,96");
-          u.searchParams.set("returnGeometry", "false");
-          return u.toString();
-        };
+        // Single combined request returns Depth (L2/L3) + SWE (L6/L7) + valid timestamps
+        const u = new URL(`${NOAA_BASE}/identify`);
+        u.searchParams.set("f", "json");
+        u.searchParams.set("geometry", geometry);
+        u.searchParams.set("geometryType", "esriGeometryPoint");
+        u.searchParams.set("sr", "4326");
+        u.searchParams.set("layers", "all:0,4");
+        u.searchParams.set("tolerance", "1");
+        u.searchParams.set("mapExtent", extent);
+        u.searchParams.set("imageDisplay", "400,400,96");
+        u.searchParams.set("returnGeometry", "false");
+        const url = u.toString();
 
         const parseVal = (val) => {
           if (val == null) return null;
@@ -1260,35 +1302,40 @@
           return n;
         };
 
-        async function fetchWithTimeout(url, ms = 8000) {
+        async function fetchWithTimeout(targetUrl, ms = 10000) {
           const ctrl = typeof AbortController === "function" ? new AbortController() : null;
           const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
           try {
-            return await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+            return await fetch(targetUrl, ctrl ? { signal: ctrl.signal } : undefined);
           } finally {
             if (timer) clearTimeout(timer);
           }
         }
 
-        const [dRes, sweRes] = await Promise.all([
-          fetchWithTimeout(makeUrl(0), 8000),
-          fetchWithTimeout(makeUrl(4), 8000).catch(() => null)
-        ]);
-        if (!dRes.ok) throw new Error(`NOAA SNODAS HTTP ${dRes.status}`);
-        const dJson = await dRes.json();
-        const dImg = (dJson.results || []).find(r => r.layerId === 3 || (r.attributes && r.attributes["Service Pixel Value"] !== undefined));
-        const dFp = (dJson.results || []).find(r => r.layerId === 2 || (r.attributes && r.attributes.idp_validtime));
-        const depthM = dImg ? parseVal(dImg.attributes["Service Pixel Value"]) : null;
-        const validTime = dFp?.attributes?.idp_validtime || null;
-
-        let sweMm = null;
-        if (sweRes && sweRes.ok) {
-          const sJson = await sweRes.json();
-          const sImg = (sJson.results || []).find(r => r.layerId === 7 || (r.attributes && r.attributes["Service Pixel Value"] !== undefined));
-          sweMm = sImg ? parseVal(sImg.attributes["Service Pixel Value"]) : null;
+        let res;
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            res = await fetchWithTimeout(url, 10000);
+            if (!res.ok) throw new Error(`NOAA SNODAS HTTP ${res.status}`);
+            break;
+          } catch (err) {
+            if (attempt === 1) throw err;
+            await new Promise(r => setTimeout(r, 600));
+          }
         }
 
-        return { depthM, sweMm, validTime };
+        const json = await res.json();
+        const results = json.results || [];
+        const dImg = results.find(r => r.layerId === 3);
+        const sImg = results.find(r => r.layerId === 7);
+        const fp = results.find(r => r.layerId === 2 || r.layerId === 6 || (r.attributes && r.attributes.idp_validtime));
+        const depthM = dImg ? parseVal(dImg.attributes?.["Service Pixel Value"]) : null;
+        const sweMm = sImg ? parseVal(sImg.attributes?.["Service Pixel Value"]) : null;
+        const validTime = fp?.attributes?.idp_validtime || null;
+
+        const data = { depthM, sweMm, validTime };
+        if (depthM != null || validTime != null) setCachedSnodas(lat, lon, data);
+        return data;
       }
 
       async function fetchModelComparison(place) {
@@ -1441,7 +1488,7 @@
         };
       }
 
-      async function refreshAll() {
+      async function refreshAll({ forceSnodas = false, skipSnodas = false } = {}) {
         const refreshBtn = document.getElementById("refreshBtn");
         refreshBtn.disabled = true;
         refreshBtn.textContent = "Loading…";
@@ -1452,10 +1499,11 @@
 
         try {
           const omBatch = await fetchOpenMeteoBatch(state.places, state.prefs.model);
-          // Render Open-Meteo immediately so slow/unreachable NOAA SNODAS never blocks the dashboard
+          // Render Open-Meteo immediately (+ any cached SNODAS) so NOAA never blocks the dashboard
           const omProcessed = omBatch.map(processOpenMeteo);
           state.places.forEach((p, idx) => {
-            const prevSnodas = state.dataById[p.id]?.snodas || { depthM: null, sweMm: null, validTime: null, loading: true };
+            const cachedSn = (!forceSnodas) ? getCachedSnodas(p.lat, p.lon) : null;
+            const prevSnodas = state.dataById[p.id]?.snodas || cachedSn || { depthM: null, sweMm: null, validTime: null, loading: !skipSnodas };
             state.dataById[p.id] = {
               om: omProcessed[idx],
               snodas: prevSnodas,
@@ -1467,40 +1515,48 @@
           renderAll();
           if (state.openDetailId) openDetail(state.openDetailId, true);
 
-          // Now fetch NOAA SNODAS progressively with timeout
-          const snodasResults = await Promise.all(state.places.map(p =>
-            fetchSnodasPoint(p.lat, p.lon)
-              .then(sn => {
-                if (state.dataById[p.id]) {
-                  state.dataById[p.id].snodas = sn;
-                  renderAll();
-                  if (state.openDetailId === p.id) openDetail(p.id, true);
+          if (!skipSnodas) {
+            // Fetch NOAA SNODAS with concurrency cap of 3 (1 combined Depth+SWE call/spot, 1 retry, 60-min cache)
+            const snodasResults = new Array(state.places.length);
+            let cursor = 0;
+            const worker = async () => {
+              while (cursor < state.places.length) {
+                const i = cursor++;
+                const p = state.places[i];
+                try {
+                  const sn = await fetchSnodasPoint(p.lat, p.lon, { force: forceSnodas });
+                  snodasResults[i] = sn;
+                  if (state.dataById[p.id]) {
+                    state.dataById[p.id].snodas = sn;
+                    renderAll();
+                    if (state.openDetailId === p.id) openDetail(p.id, true);
+                  }
+                } catch (err) {
+                  state.snodasError = true;
+                  console.warn("SNODAS failed for", p.name, err);
+                  const fallback = getCachedSnodas(p.lat, p.lon) || { depthM: null, sweMm: null, validTime: null, error: true };
+                  snodasResults[i] = fallback;
+                  if (state.dataById[p.id]) {
+                    state.dataById[p.id].snodas = fallback;
+                    renderAll();
+                    if (state.openDetailId === p.id) openDetail(p.id, true);
+                  }
                 }
-                return sn;
-              })
-              .catch(err => {
-                state.snodasError = true;
-                console.warn("SNODAS failed for", p.name, err);
-                const errObj = { depthM: null, sweMm: null, validTime: null, error: true };
-                if (state.dataById[p.id]) {
-                  state.dataById[p.id].snodas = errObj;
-                  renderAll();
-                  if (state.openDetailId === p.id) openDetail(p.id, true);
-                }
-                return errObj;
-              })
-          ));
+              }
+            };
+            await Promise.all(Array.from({ length: Math.min(3, state.places.length) }, worker));
 
-          const firstValid = snodasResults.find(s => s?.validTime)?.validTime;
-          if (firstValid) {
-            document.getElementById("snodasTimeNote").textContent = `NOAA SNODAS valid ${firstValid} UTC (~1 km grid) · Click anywhere on the map to inspect a spot.`;
-          }
+            const firstValid = snodasResults.find(s => s?.validTime)?.validTime;
+            if (firstValid) {
+              document.getElementById("snodasTimeNote").textContent = `NOAA SNODAS valid ${firstValid} UTC (~1 km grid, cached 1h) · Click anywhere on the map to inspect a spot.`;
+            }
 
-          if (state.snodasError) {
-            const isFile = location.protocol === "file:";
-            setNotice(isFile
-              ? "NOAA SNODAS blocks direct browser requests from file:// (Origin: null). Open-Meteo depth & 10-day forecasts work fine here — host this file on GitHub Pages, Cloudflare Pages, or Netlify Drop to also enable live NOAA ~1 km snow depth & map overlay."
-              : "NOAA SNODAS timed out or didn't respond for one or more spots (temporary service hiccup or outside continental US). Open-Meteo depth and 10-day forecasts are loaded.");
+            if (state.snodasError) {
+              const isFile = location.protocol === "file:";
+              setNotice(isFile
+                ? "NOAA SNODAS blocks direct browser requests from file:// (Origin: null). Open-Meteo depth & 10-day forecasts work fine here — host this file on GitHub Pages, Cloudflare Pages, or Netlify Drop to also enable live NOAA ~1 km snow depth & map overlay."
+                : "NOAA SNODAS timed out or didn't respond for one or more spots (temporary service hiccup or outside continental US). Open-Meteo depth and 10-day forecasts are loaded.");
+            }
           }
         } catch (err) {
           console.error(err);
@@ -2140,8 +2196,8 @@
       document.getElementById("viewCards").addEventListener("click", () => { state.prefs.view = "cards"; savePrefs(); renderAll(); });
       document.getElementById("viewTable").addEventListener("click", () => { state.prefs.view = "table"; savePrefs(); renderAll(); });
       document.getElementById("sortSelect").addEventListener("change", (e) => { state.prefs.sort = e.target.value; savePrefs(); renderPlaces(); });
-      document.getElementById("modelSelect").addEventListener("change", (e) => { state.prefs.model = e.target.value; savePrefs(); refreshAll(); });
-      document.getElementById("refreshBtn").addEventListener("click", refreshAll);
+      document.getElementById("modelSelect").addEventListener("change", (e) => { state.prefs.model = e.target.value; savePrefs(); refreshAll({ skipSnodas: true }); });
+      document.getElementById("refreshBtn").addEventListener("click", () => refreshAll({ forceSnodas: true }));
       document.getElementById("addPlaceBtn").addEventListener("click", () => openPlaceModal(null));
 
       document.querySelectorAll("th[data-sort]").forEach(th => {
