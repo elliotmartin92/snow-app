@@ -1,0 +1,16 @@
+{
+  "name": "SnowBase — Depth & 10-Day Forecast",
+  "short_name": "SnowBase",
+  "description": "Free snow base estimates (NOAA SNODAS + Open-Meteo) and 10-day snowfall forecasts for arbitrary locations.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0c141b",
+  "theme_color": "#0c141b",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='40' fill='%231b4d70'/%3E%3Cg transform='translate(24 24) scale(6)' fill='none' stroke='%23e8f4fc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v18M19.8 7.5 4.2 16.5M19.8 16.5 4.2 7.5M10 4.5 12 6.5l2-2M17.5 6.5l-.7 2.7 2.7.7M19.5 14l-2.7.7.7 2.7M14 19.5l-2-2-2 2M6.5 17.5l.7-2.7-2.7-.7M4.5 10l2.7-.7L6.5 6.5'/%3E%3C/g%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml"
+    }
+  ]
+}

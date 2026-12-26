@@ -1,0 +1,24 @@
+# SnowBase — Est. Snow Depth & 10-Day Forecast
+
+A free, zero-subscription, zero-backend static web dashboard that combines:
+- **NOAA/NWS NOHRSC SNODAS (~1 km US model)** for current estimated snow depth + SWE (and live map overlay)
+- **Open-Meteo** (the same source HuntGrid Snow's `Today` page uses) for current snow depth, past 24 h new snow, **10-day forecasts**, freezing-level / rain-risk analysis, and multi-model comparison (`Best Match`, `GFS`, `ECMWF IFS`, `ICON`, `GEM`).
+
+No API keys, no accounts, and no build step required.
+
+## Preloaded Spots
+Extracted from HuntGrid Snow's `Today` page (matched to Western / Finger Lakes / Central NY coordinates — click **Edit Pin** on any spot to fine-tune exact trailheads):
+- **Blue Hill** (`42.5020, -78.5331`) — Blue Hill State Forest, Yorkshire, NY
+- **Boutwell** (`42.3126, -79.1725`) — Boutwell Hill State Forest, Cherry Creek, NY
+- **Ellison Park** (`43.1498, -77.5247`) — Rochester, NY
+- **Front Bristol** (`42.7453, -77.4043`) — Bristol Mountain area, South Bristol, NY
+- **High Tor** (`42.6131, -77.3578`) — High Tor WMA, Naples, NY
+- **Lab Hollow** (`42.7860, -76.0460`) — Labrador Hollow Unique Area, Tully, NY
+
+Saved places persist in your browser's `localStorage`, and you can **Export / Import Pins** as JSON to move them between devices.
+
+## Viewing Remotely (Free Static Hosting)
+Because there is no backend, any static host works over HTTPS (which also lets NOAA SNODAS return full CORS headers — `file://` blocks SNODAS due to `Origin: null`):
+- **GitHub Pages (recommended):** Push this folder to a GitHub repo → *Settings → Pages → Deploy from branch (`main`, `/ (root)`)*. Works great as an iOS/Android "Add to Home Screen" web app.
+- **Netlify Drop:** Drag and drop the `snow-app` folder onto https://app.netlify.com/drop for an instant HTTPS link.
+- **Cloudflare Pages:** Upload the `snow-app` folder as a direct upload project.

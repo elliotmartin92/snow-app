@@ -1,0 +1,2197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0c141b">
+  <meta name="description" content="Free, zero-subscription snow base estimates and 10-day forecasts for arbitrary locations using NOAA NOHRSC SNODAS and Open-Meteo.">
+  <title>SnowBase — Depth &amp; 10-Day Forecast</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231b4d70'/%3E%3Cg transform='translate(8 8) scale(2)' fill='none' stroke='%23e8f4fc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v18M19.8 7.5 4.2 16.5M19.8 16.5 4.2 7.5M10 4.5 12 6.5l2-2M17.5 6.5l-.7 2.7 2.7.7M19.5 14l-2.7.7.7 2.7M14 19.5l-2-2-2 2M6.5 17.5l.7-2.7-2.7-.7M4.5 10l2.7-.7L6.5 6.5'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <style>
+    :root {
+      --bg: #0c141b;
+      --surface: #121e27;
+      --surface-2: #182733;
+      --surface-3: #1f3140;
+      --border: #253847;
+      --border-soft: #1d2d3a;
+      --text: #e8f1f8;
+      --muted: #98aec0;
+      --dim: #6f8699;
+      --accent: #7ec8f2;
+      --accent-strong: #2d8bc4;
+      --snow: #dff2ff;
+      --good: #56c596;
+      --warn: #f5a623;
+      --bad: #ef6f6c;
+      --snodas: #4de0b2;
+      --gfs: #7ec8f2;
+      --ecmwf: #b9a4ff;
+      --icon: #f5b971;
+      --gem: #f28482;
+      --radius: 14px;
+      --radius-sm: 9px;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    h1, h2, h3, .display {
+      font-family: "Barlow Condensed", "Inter", system-ui, sans-serif;
+      letter-spacing: 0.01em;
+      margin: 0;
+    }
+
+    button, input, select {
+      font-family: inherit;
+      font-size: inherit;
+      color: inherit;
+    }
+
+    a { color: var(--accent); }
+
+    .wrap {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 16px 16px 48px;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+      background: linear-gradient(180deg, rgba(24, 39, 51, 0.92), rgba(18, 30, 39, 0.92));
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 14px;
+      backdrop-filter: blur(8px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .brand-mark {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #24658f, #183a54);
+      border: 1px solid rgba(126, 200, 242, 0.35);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      font-size: 1.65rem;
+      font-weight: 700;
+      line-height: 1;
+      color: #f3f9fd;
+    }
+
+    .brand-sub {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 2px;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .ctrl-group {
+      display: inline-flex;
+      align-items: center;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+
+    select.ctrl-select {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 10px;
+      cursor: pointer;
+      outline: none;
+    }
+
+    select.ctrl-select:focus-visible,
+    .btn:focus-visible,
+    .seg-btn:focus-visible,
+    .input:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .seg-btn {
+      background: transparent;
+      border: 0;
+      padding: 7px 11px;
+      cursor: pointer;
+      color: var(--muted);
+      font-weight: 500;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .seg-btn.active {
+      background: var(--surface-3);
+      color: var(--snow);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 12px;
+      cursor: pointer;
+      font-weight: 500;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn:hover { background: var(--surface-3); border-color: #365066; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary {
+      background: var(--accent-strong);
+      border-color: #3f9cd4;
+      color: #fff;
+    }
+    .btn-primary:hover { background: #3698d4; }
+    .btn-danger {
+      background: rgba(239, 111, 108, 0.12);
+      border-color: rgba(239, 111, 108, 0.4);
+      color: #ffb0ae;
+    }
+    .btn-danger:hover { background: rgba(239, 111, 108, 0.22); }
+
+    .btn-sm { padding: 5px 9px; font-size: 12.5px; }
+
+    /* Notice Banner */
+    .notice {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 13px;
+      border-radius: var(--radius-sm);
+      background: rgba(245, 166, 35, 0.1);
+      border: 1px solid rgba(245, 166, 35, 0.35);
+      color: #f9d89c;
+      font-size: 12.5px;
+      margin-bottom: 14px;
+    }
+    .notice.hidden { display: none; }
+
+    /* KPI Strip */
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      min-width: 0;
+    }
+
+    .kpi-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .kpi-value {
+      font-family: "Barlow Condensed", sans-serif;
+      font-size: 1.85rem;
+      font-weight: 700;
+      line-height: 1.1;
+      color: var(--snow);
+      margin-top: 3px;
+    }
+
+    .kpi-sub {
+      color: var(--muted);
+      font-size: 12px;
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Section Toolbar */
+    .section-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin: 14px 0 10px;
+    }
+
+    .section-bar h2 {
+      font-size: 1.35rem;
+      font-weight: 600;
+      color: var(--snow);
+    }
+
+    .meta-line {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    /* Main Grid / Cards */
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      cursor: pointer;
+      transition: transform 0.14s ease, border-color 0.15s ease, background 0.15s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .card:hover {
+      border-color: #3c5c75;
+      background: #14222c;
+      transform: translateY(-1px);
+    }
+
+    .card.loading::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(90deg, transparent, rgba(126, 200, 242, 0.06), transparent);
+      animation: shimmer 1.2s infinite;
+    }
+
+    @keyframes shimmer {
+      from { transform: translateX(-100%); }
+      to { transform: translateX(100%); }
+    }
+
+    .card-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-family: "Barlow Condensed", sans-serif;
+      font-size: 1.45rem;
+      font-weight: 700;
+      line-height: 1.05;
+      color: var(--snow);
+    }
+
+    .card-sub {
+      color: var(--muted);
+      font-size: 11.5px;
+      margin-top: 2px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+      border: 1px solid transparent;
+    }
+
+    .pill-snow {
+      background: rgba(126, 200, 242, 0.14);
+      color: var(--accent);
+      border-color: rgba(126, 200, 242, 0.3);
+    }
+
+    .pill-fresh {
+      background: rgba(86, 197, 150, 0.14);
+      color: var(--good);
+      border-color: rgba(86, 197, 150, 0.32);
+    }
+
+    .pill-warn {
+      background: rgba(245, 166, 35, 0.14);
+      color: var(--warn);
+      border-color: rgba(245, 166, 35, 0.32);
+    }
+
+    .pill-muted {
+      background: rgba(152, 174, 192, 0.1);
+      color: var(--muted);
+      border-color: var(--border);
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .stat-box {
+      background: var(--bg);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+    }
+
+    .stat-box .lbl {
+      font-size: 10.5px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+
+    .stat-box .val {
+      font-family: "Barlow Condensed", sans-serif;
+      font-size: 1.5rem;
+      font-weight: 700;
+      line-height: 1.1;
+      color: var(--snow);
+      margin-top: 2px;
+    }
+
+    .stat-box .val small {
+      font-family: "Inter", sans-serif;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+      margin-left: 3px;
+    }
+
+    .stat-box .sub {
+      font-size: 10.5px;
+      color: var(--dim);
+      margin-top: 1px;
+    }
+
+    .spark-wrap {
+      background: var(--bg);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px 6px;
+    }
+
+    .spark-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .spark-head strong {
+      color: var(--snow);
+      font-weight: 600;
+    }
+
+    .card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--muted);
+      border-top: 1px solid var(--border-soft);
+      padding-top: 8px;
+    }
+
+    /* Compare Table */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 760px;
+    }
+
+    th, td {
+      padding: 10px 12px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-soft);
+      white-space: nowrap;
+    }
+
+    th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      background: var(--surface-2);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    th:hover { color: var(--snow); }
+    th.num, td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    tbody tr { cursor: pointer; transition: background 0.12s; }
+    tbody tr:hover { background: var(--surface-2); }
+    tbody tr:last-child td { border-bottom: 0; }
+
+    /* Map Panel */
+    .map-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      margin-top: 16px;
+    }
+
+    .map-head {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .map-head-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .map-head h2 { font-size: 1.25rem; }
+
+    #map {
+      height: 410px;
+      width: 100%;
+      background: #0b1218;
+    }
+
+    .map-legend {
+      padding: 8px 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .legend-ramp {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .ramp-bar {
+      width: 120px;
+      height: 8px;
+      border-radius: 99px;
+      background: linear-gradient(90deg, #00008e, #003ffe, #009efe, #3ffebe, #9efe5f, #fede00, #ff6a00, #c80032);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    /* Footer */
+    .footer {
+      margin-top: 18px;
+      padding: 12px 14px;
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-sm);
+      background: rgba(18, 30, 39, 0.65);
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    /* Modal / Drawer */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 10, 14, 0.76);
+      backdrop-filter: blur(4px);
+      z-index: 1000;
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      overflow-y: auto;
+      padding: 24px 12px 48px;
+    }
+
+    .backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 900px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      animation: pop 0.16s ease-out;
+    }
+
+    .modal-sm { max-width: 480px; }
+
+    @keyframes pop {
+      from { opacity: 0; transform: translateY(10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 18px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-head h2 { font-size: 1.85rem; line-height: 1; }
+    .modal-body { padding: 16px 18px; display: grid; gap: 16px; }
+
+    .close-btn {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      font-size: 18px;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+    .close-btn:hover { background: var(--surface-3); }
+
+    .chart-panel {
+      background: var(--bg);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+    }
+
+    .chart-title {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .chart-title h3 { font-size: 1.2rem; color: var(--snow); }
+
+    .legend-inline {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .legend-inline span {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .model-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .model-chip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+    }
+
+    .model-chip .mname {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .model-chip .mval {
+      font-family: "Barlow Condensed", sans-serif;
+      font-size: 1.45rem;
+      font-weight: 700;
+      color: var(--snow);
+      margin-top: 2px;
+    }
+
+    .model-chip .msub {
+      font-size: 11px;
+      color: var(--dim);
+    }
+
+    .day-table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius);
+      background: var(--bg);
+    }
+
+    .day-table-wrap table { min-width: 650px; }
+
+    .form-grid {
+      display: grid;
+      gap: 12px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+      font-weight: 500;
+    }
+
+    .input {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      outline: none;
+    }
+
+    .form-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .modal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-top: 4px;
+    }
+
+    .links-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .hidden { display: none !important; }
+
+    /* Leaflet dark tweak */
+    .leaflet-container { background: #0c141b; font-family: "Inter", sans-serif; }
+    .leaflet-popup-content-wrapper {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+    }
+    .leaflet-popup-tip { background: var(--surface); }
+    .pin-label {
+      background: rgba(12, 20, 27, 0.88);
+      border: 1px solid var(--border);
+      color: var(--snow);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+    }
+    .pin-label::before { display: none; }
+
+    /* Responsive */
+    @media (max-width: 1040px) {
+      .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .model-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 680px) {
+      .wrap { padding: 10px 10px 42px; }
+      .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cards { grid-template-columns: 1fr; }
+      .model-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #map { height: 320px; }
+      .form-row { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#dff2ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v18M19.8 7.5 4.2 16.5M19.8 16.5 4.2 7.5M10 4.5 12 6.5l2-2M17.5 6.5l-.7 2.7 2.7.7M19.5 14l-2.7.7.7 2.7M14 19.5l-2-2-2 2M6.5 17.5l.7-2.7-2.7-.7M4.5 10l2.7-.7L6.5 6.5"/>
+          </svg>
+        </div>
+        <div>
+          <h1>SnowBase</h1>
+          <div class="brand-sub">Est. Snow Depth (NOAA SNODAS + Open-Meteo) &amp; 10-Day Forecast · Free, Zero Subscription</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <select id="modelSelect" class="ctrl-select" title="Forecast model" aria-label="Forecast model">
+          <option value="best_match">Model: Best Match</option>
+          <option value="gfs_seamless">Model: GFS (NOAA)</option>
+          <option value="ecmwf_ifs025">Model: ECMWF IFS</option>
+          <option value="icon_seamless">Model: ICON</option>
+          <option value="gem_seamless">Model: GEM (Canada)</option>
+        </select>
+
+        <div class="ctrl-group" role="group" aria-label="Units">
+          <button type="button" class="seg-btn active" id="unitImp">in / °F</button>
+          <button type="button" class="seg-btn" id="unitMet">cm / °C</button>
+        </div>
+
+        <button type="button" class="btn" id="refreshBtn">↻ Refresh</button>
+        <button type="button" class="btn btn-primary" id="addPlaceBtn">+ Add Place</button>
+      </div>
+    </header>
+
+    <div id="statusNotice" class="notice hidden" role="status"></div>
+
+    <!-- Summary KPIs -->
+    <section class="kpis" aria-label="Summary metrics">
+      <div class="kpi">
+        <div class="kpi-label">Deepest Base (SNODAS)</div>
+        <div class="kpi-value" id="kpiDeepVal">—</div>
+        <div class="kpi-sub" id="kpiDeepSub">Loading…</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Most Snow (Next 10 Days)</div>
+        <div class="kpi-value" id="kpiSnowVal">—</div>
+        <div class="kpi-sub" id="kpiSnowSub">Loading…</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Best Next 48 Hours</div>
+        <div class="kpi-value" id="kpi48Val">—</div>
+        <div class="kpi-sub" id="kpi48Sub">Loading…</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">Highest Day-10 Est. Base</div>
+        <div class="kpi-value" id="kpiEndVal">—</div>
+        <div class="kpi-sub" id="kpiEndSub">Loading…</div>
+      </div>
+    </section>
+
+    <!-- View Bar -->
+    <div class="section-bar">
+      <div>
+        <h2>Saved Locations</h2>
+        <div class="meta-line" id="updatedMeta">Fetching NOAA NOHRSC &amp; Open-Meteo data…</div>
+      </div>
+      <div class="controls">
+        <div class="ctrl-group" role="group" aria-label="View mode">
+          <button type="button" class="seg-btn active" id="viewCards">Cards</button>
+          <button type="button" class="seg-btn" id="viewTable">Compare Table</button>
+        </div>
+        <select id="sortSelect" class="ctrl-select" aria-label="Sort locations">
+          <option value="custom">Sort: Saved Order</option>
+          <option value="snodas_desc">Sort: SNODAS Base ↓</option>
+          <option value="om_desc">Sort: Open-Meteo Base ↓</option>
+          <option value="snow10_desc">Sort: 10-Day Snow ↓</option>
+          <option value="snow48_desc">Sort: Next 48h ↓</option>
+          <option value="end_desc">Sort: Day-10 Base ↓</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Cards View -->
+    <section id="cardsGrid" class="cards" aria-label="Location snow cards"></section>
+
+    <!-- Compare Table View -->
+    <section id="tableWrap" class="table-wrap hidden" aria-label="Comparison table">
+      <table>
+        <thead>
+          <tr>
+            <th data-sort="name">Location</th>
+            <th data-sort="snodas_desc" class="num">SNODAS Base</th>
+            <th data-sort="om_desc" class="num">OM Base</th>
+            <th data-sort="past24_desc" class="num">Past 24h</th>
+            <th data-sort="snow48_desc" class="num">Next 48h</th>
+            <th data-sort="snow10_desc" class="num">10-Day Snow</th>
+            <th data-sort="end_desc" class="num">Day-10 Base</th>
+            <th class="num">Peak Day</th>
+            <th class="num">Rain Risk</th>
+            <th>10-Day Trend</th>
+          </tr>
+        </thead>
+        <tbody id="compareTbody"></tbody>
+      </table>
+    </section>
+
+    <!-- Interactive Map -->
+    <section class="map-card" aria-label="Interactive snow map">
+      <div class="map-head">
+        <div class="map-head-left">
+          <h2>Map — Tap Anywhere for Depth &amp; Forecast</h2>
+        </div>
+        <div class="controls">
+          <label class="btn btn-sm" style="gap:6px; cursor:pointer;">
+            <input type="checkbox" id="toggleSnodas" checked>
+            NOAA SNODAS Overlay (~1 km)
+          </label>
+          <div class="ctrl-group" role="group" aria-label="Basemap">
+            <button type="button" class="seg-btn active" id="baseDark">Dark</button>
+            <button type="button" class="seg-btn" id="baseTopo">Topo</button>
+          </div>
+        </div>
+      </div>
+      <div id="map"></div>
+      <div class="map-legend">
+        <div class="legend-ramp">
+          <span>NOAA Snow Depth:</span>
+          <span>0</span>
+          <span class="ramp-bar" aria-hidden="true"></span>
+          <span id="rampMax">40+ in</span>
+        </div>
+        <span id="snodasTimeNote">Click any point on the map to check live snow depth &amp; save it as a spot.</span>
+      </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="footer">
+      <div>
+        Data: <a href="https://www.nohrsc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NOHRSC SNODAS</a> (~1 km US daily) &amp; <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (same source HuntGrid's Today page uses).
+        Modeled snow depths can differ from local wind-scoured or drifted slopes.
+      </div>
+      <div class="controls">
+        <button type="button" class="btn btn-sm" id="exportBtn">Export Pins</button>
+        <label class="btn btn-sm" style="cursor:pointer;">
+          Import Pins
+          <input type="file" id="importInput" accept="application/json,.json" class="hidden">
+        </label>
+        <button type="button" class="btn btn-sm" id="resetBtn">Reset Defaults</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Detail Modal -->
+  <div id="detailBackdrop" class="backdrop" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="detailTitle">Location</h2>
+          <div class="meta-line" id="detailSubtitle"></div>
+        </div>
+        <div class="controls">
+          <button type="button" class="btn btn-sm" id="editFromDetailBtn">Edit Pin</button>
+          <button type="button" class="close-btn" id="closeDetailBtn" aria-label="Close">×</button>
+        </div>
+      </div>
+      <div class="modal-body" id="detailBody"></div>
+    </div>
+  </div>
+
+  <!-- Add/Edit Place Modal -->
+  <div id="placeBackdrop" class="backdrop" role="dialog" aria-modal="true" aria-labelledby="placeModalTitle">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h2 id="placeModalTitle">Add Place</h2>
+        <button type="button" class="close-btn" id="closePlaceBtn" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <form id="placeForm" class="form-grid">
+          <input type="hidden" id="placeId">
+          <div class="field">
+            <label for="placeName">Name</label>
+            <input id="placeName" class="input" type="text" required placeholder="e.g. Greek Peak Woods">
+          </div>
+          <div class="field">
+            <label for="placeNote">Area / Trailhead note (optional)</label>
+            <input id="placeNote" class="input" type="text" placeholder="e.g. North lot, ~1,650 ft">
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="placeLat">Latitude</label>
+              <input id="placeLat" class="input" type="number" step="0.0001" min="-90" max="90" required placeholder="42.7860">
+            </div>
+            <div class="field">
+              <label for="placeLon">Longitude</label>
+              <input id="placeLon" class="input" type="number" step="0.0001" min="-180" max="180" required placeholder="-76.0460">
+            </div>
+          </div>
+          <div class="meta-line">Tip: You can also click anywhere on the map to prefill exact coordinates.</div>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-danger hidden" id="deletePlaceBtn">Delete</button>
+            <div class="controls" style="margin-left:auto;">
+              <button type="button" class="btn" id="cancelPlaceBtn">Cancel</button>
+              <button type="submit" class="btn btn-primary">Save Place</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    (() => {
+      "use strict";
+
+      const STORAGE_KEY = "snowbase_places_v1";
+      const PREFS_KEY = "snowbase_prefs_v1";
+      const FORECAST_DAYS = 10;
+      const NOAA_BASE = "https://mapservices.weather.noaa.gov/raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer";
+
+      // Default places extracted from the user's HuntGrid Today page + matched NY coordinates
+      const DEFAULT_PLACES = [
+        { id: "blue-hill", name: "Blue Hill", note: "Blue Hill State Forest · Yorkshire, NY", lat: 42.5020, lon: -78.5331 },
+        { id: "boutwell", name: "Boutwell", note: "Boutwell Hill State Forest · Cherry Creek, NY", lat: 42.3126, lon: -79.1725 },
+        { id: "ellison-park", name: "Ellison Park", note: "Rochester, NY", lat: 43.1498, lon: -77.5247 },
+        { id: "front-bristol", name: "Front Bristol", note: "Bristol Mountain area · South Bristol, NY", lat: 42.7453, lon: -77.4043 },
+        { id: "high-tor", name: "High Tor", note: "High Tor WMA · Naples, NY", lat: 42.6131, lon: -77.3578 },
+        { id: "lab-hollow", name: "Lab Hollow", note: "Labrador Hollow Unique Area · Tully, NY", lat: 42.7860, lon: -76.0460 }
+      ];
+
+      const MODEL_META = {
+        best_match: { label: "Best Match", color: "#dff2ff" },
+        gfs_seamless: { label: "GFS (NOAA)", color: "#7ec8f2" },
+        ecmwf_ifs025: { label: "ECMWF IFS", color: "#b9a4ff" },
+        icon_seamless: { label: "ICON", color: "#f5b971" },
+        gem_seamless: { label: "GEM", color: "#f28482" }
+      };
+
+      const WMO = {
+        0: ["Clear", "☀"],
+        1: ["Mostly clear", "🌤"],
+        2: ["Partly cloudy", "⛅"],
+        3: ["Overcast", "☁"],
+        45: ["Fog", "🌫"],
+        48: ["Rime fog", "🌫"],
+        51: ["Light drizzle", "🌦"],
+        53: ["Drizzle", "🌦"],
+        55: ["Heavy drizzle", "🌧"],
+        56: ["Freezing drizzle", "🧊"],
+        57: ["Heavy frz. drizzle", "🧊"],
+        61: ["Light rain", "🌧"],
+        63: ["Rain", "🌧"],
+        65: ["Heavy rain", "🌧"],
+        66: ["Freezing rain", "🧊"],
+        67: ["Heavy frz. rain", "🧊"],
+        71: ["Light snow", "🌨"],
+        73: ["Snow", "❄"],
+        75: ["Heavy snow", "❄"],
+        77: ["Snow grains", "🌨"],
+        80: ["Rain showers", "🌦"],
+        81: ["Rain showers", "🌧"],
+        82: ["Heavy showers", "⛈"],
+        85: ["Snow showers", "🌨"],
+        86: ["Heavy snow shwrs", "❄"],
+        95: ["Thunderstorm", "⛈"],
+        96: ["T-storm w/ hail", "⛈"],
+        99: ["Heavy hail storm", "⛈"]
+      };
+
+      // State
+      const state = {
+        places: loadPlaces(),
+        prefs: loadPrefs(),
+        dataById: {},
+        modelCompareCache: {},
+        snodasError: false,
+        openDetailId: null,
+        lastUpdated: null,
+        map: null,
+        markersLayer: null,
+        probeMarker: null,
+        snodasOverlay: null,
+        baseLayers: {}
+      };
+
+      // Storage helpers
+      function loadPlaces() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+          }
+        } catch {}
+        return DEFAULT_PLACES.map(p => ({ ...p }));
+      }
+
+      function savePlaces() {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.places)); } catch {}
+      }
+
+      function loadPrefs() {
+        try {
+          const raw = localStorage.getItem(PREFS_KEY);
+          if (raw) return { unit: "imp", model: "best_match", view: "cards", sort: "custom", ...JSON.parse(raw) };
+        } catch {}
+        return { unit: "imp", model: "best_match", view: "cards", sort: "custom" };
+      }
+
+      function savePrefs() {
+        try { localStorage.setItem(PREFS_KEY, JSON.stringify(state.prefs)); } catch {}
+      }
+
+      // Escaping & formatting helpers
+      function esc(str) {
+        return String(str ?? "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      const isImp = () => state.prefs.unit === "imp";
+
+      function depthFromM(m, digits = 1) {
+        if (m == null || !Number.isFinite(m)) return "—";
+        if (isImp()) return `${(m * 39.3700787).toFixed(digits)} in`;
+        return `${(m * 100).toFixed(digits === 0 ? 0 : 1)} cm`;
+      }
+
+      function depthNumFromM(m) {
+        if (m == null || !Number.isFinite(m)) return null;
+        return isImp() ? m * 39.3700787 : m * 100;
+      }
+
+      function snowFromCm(cm, digits = 1) {
+        if (cm == null || !Number.isFinite(cm)) return "—";
+        if (isImp()) return `${(cm * 0.393700787).toFixed(digits)} in`;
+        return `${cm.toFixed(digits)} cm`;
+      }
+
+      function snowNumFromCm(cm) {
+        if (cm == null || !Number.isFinite(cm)) return 0;
+        return isImp() ? cm * 0.393700787 : cm;
+      }
+
+      function depthUnit() { return isImp() ? "in" : "cm"; }
+      function elevUnit() { return isImp() ? "ft" : "m"; }
+
+      function elevFromM(m) {
+        if (m == null || !Number.isFinite(m)) return "—";
+        if (isImp()) return `${Math.round(m * 3.2808399).toLocaleString()} ft`;
+        return `${Math.round(m).toLocaleString()} m`;
+      }
+
+      function elevNumFromM(m) {
+        if (m == null || !Number.isFinite(m)) return null;
+        return isImp() ? m * 3.2808399 : m;
+      }
+
+      function tempFromC(c) {
+        if (c == null || !Number.isFinite(c)) return "—";
+        if (isImp()) return `${Math.round(c * 9 / 5 + 32)}°F`;
+        return `${Math.round(c)}°C`;
+      }
+
+      function windFromKmh(kmh) {
+        if (kmh == null || !Number.isFinite(kmh)) return "—";
+        if (isImp()) return `${Math.round(kmh * 0.621371)} mph`;
+        return `${Math.round(kmh)} km/h`;
+      }
+
+      function precipFromMm(mm) {
+        if (mm == null || !Number.isFinite(mm)) return "—";
+        if (isImp()) return `${(mm * 0.0393700787).toFixed(2)} in`;
+        return `${mm.toFixed(1)} mm`;
+      }
+
+      function compass(deg) {
+        if (deg == null || !Number.isFinite(deg)) return "";
+        const dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+        return dirs[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
+      }
+
+      function fmtDayShort(isoDate) {
+        const [y, m, d] = isoDate.split("-").map(Number);
+        const dt = new Date(y, m - 1, d);
+        return dt.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" });
+      }
+
+      function fmtDayTiny(isoDate) {
+        const [y, m, d] = isoDate.split("-").map(Number);
+        const dt = new Date(y, m - 1, d);
+        return dt.toLocaleDateString(undefined, { weekday: "narrow" });
+      }
+
+      function fmtTime(iso) {
+        if (!iso) return "—";
+        const part = iso.split("T")[1];
+        if (!part) return iso;
+        const [hh, mm] = part.split(":").map(Number);
+        const ampm = hh >= 12 ? "PM" : "AM";
+        const h12 = hh % 12 || 12;
+        return `${h12}:${String(mm).padStart(2, "0")} ${ampm}`;
+      }
+
+      function wmoInfo(code) {
+        return WMO[code] || ["Unknown", "•"];
+      }
+
+      function slugify(name) {
+        const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "spot";
+        return `${base}-${Math.random().toString(36).slice(2, 6)}`;
+      }
+
+      // Data fetching
+      async function fetchOpenMeteoBatch(places, model) {
+        if (!places.length) return [];
+        const lats = places.map(p => p.lat.toFixed(4)).join(",");
+        const lons = places.map(p => p.lon.toFixed(4)).join(",");
+        const url = new URL("https://api.open-meteo.com/v1/forecast");
+        url.searchParams.set("latitude", lats);
+        url.searchParams.set("longitude", lons);
+        url.searchParams.set("current", "temperature_2m,snow_depth,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code");
+        url.searchParams.set("hourly", "snowfall,snow_depth,freezing_level_height,temperature_2m");
+        url.searchParams.set("daily", "weather_code,temperature_2m_max,temperature_2m_min,snowfall_sum,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset");
+        url.searchParams.set("past_days", "1");
+        url.searchParams.set("forecast_days", String(FORECAST_DAYS));
+        url.searchParams.set("timezone", "auto");
+        url.searchParams.set("models", model);
+
+        const res = await fetch(url.toString());
+        if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
+        const json = await res.json();
+        return Array.isArray(json) ? json : [json];
+      }
+
+      async function fetchSnodasPoint(lat, lon) {
+        const extent = `${(lon - 0.05).toFixed(4)},${(lat - 0.05).toFixed(4)},${(lon + 0.05).toFixed(4)},${(lat + 0.05).toFixed(4)}`;
+        const geometry = JSON.stringify({ x: lon, y: lat, spatialReference: { wkid: 4326 } });
+
+        const makeUrl = (layerId) => {
+          const u = new URL(`${NOAA_BASE}/identify`);
+          u.searchParams.set("f", "json");
+          u.searchParams.set("geometry", geometry);
+          u.searchParams.set("geometryType", "esriGeometryPoint");
+          u.searchParams.set("sr", "4326");
+          u.searchParams.set("layers", `all:${layerId}`);
+          u.searchParams.set("tolerance", "1");
+          u.searchParams.set("mapExtent", extent);
+          u.searchParams.set("imageDisplay", "400,400,96");
+          u.searchParams.set("returnGeometry", "false");
+          return u.toString();
+        };
+
+        const parseVal = (val) => {
+          if (val == null) return null;
+          const s = String(val).trim().toLowerCase();
+          if (!s || s === "nodata" || s === "null" || s === "nan") return null;
+          const n = parseFloat(s);
+          if (!Number.isFinite(n) || n < 0 || n > 5000) return null;
+          return n;
+        };
+
+        const [dRes, sweRes] = await Promise.all([
+          fetch(makeUrl(0)),
+          fetch(makeUrl(4)).catch(() => null)
+        ]);
+        if (!dRes.ok) throw new Error(`NOAA SNODAS HTTP ${dRes.status}`);
+        const dJson = await dRes.json();
+        const dImg = (dJson.results || []).find(r => r.layerId === 3 || (r.attributes && r.attributes["Service Pixel Value"] !== undefined));
+        const dFp = (dJson.results || []).find(r => r.layerId === 2 || (r.attributes && r.attributes.idp_validtime));
+        const depthM = dImg ? parseVal(dImg.attributes["Service Pixel Value"]) : null;
+        const validTime = dFp?.attributes?.idp_validtime || null;
+
+        let sweMm = null;
+        if (sweRes && sweRes.ok) {
+          const sJson = await sweRes.json();
+          const sImg = (sJson.results || []).find(r => r.layerId === 7 || (r.attributes && r.attributes["Service Pixel Value"] !== undefined));
+          sweMm = sImg ? parseVal(sImg.attributes["Service Pixel Value"]) : null;
+        }
+
+        return { depthM, sweMm, validTime };
+      }
+
+      async function fetchModelComparison(place) {
+        const key = `${place.lat.toFixed(4)},${place.lon.toFixed(4)}`;
+        const cached = state.modelCompareCache[key];
+        if (cached && Date.now() - cached.ts < 10 * 60 * 1000) return cached.data;
+
+        const models = ["gfs_seamless", "ecmwf_ifs025", "icon_seamless", "gem_seamless"];
+        const url = new URL("https://api.open-meteo.com/v1/forecast");
+        url.searchParams.set("latitude", place.lat.toFixed(4));
+        url.searchParams.set("longitude", place.lon.toFixed(4));
+        url.searchParams.set("hourly", "snowfall,snow_depth");
+        url.searchParams.set("forecast_days", String(FORECAST_DAYS));
+        url.searchParams.set("timezone", "auto");
+        url.searchParams.set("models", models.join(","));
+
+        const res = await fetch(url.toString());
+        if (!res.ok) throw new Error(`Model compare HTTP ${res.status}`);
+        const json = await res.json();
+
+        const times = json.hourly?.time || [];
+        const out = models.map(m => {
+          const sf = json.hourly?.[`snowfall_${m}`] || [];
+          const sd = json.hourly?.[`snow_depth_${m}`] || [];
+          const currentDepthM = sd.find(v => v != null && Number.isFinite(v)) ?? null;
+          const totalSnowCm = sf.reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
+          // Daily series (10 days)
+          const daily = [];
+          for (let d = 0; d < FORECAST_DAYS; d++) {
+            const slice = sf.slice(d * 24, (d + 1) * 24);
+            const sum = slice.reduce((a, v) => a + (Number.isFinite(v) ? v : 0), 0);
+            daily.push(sum);
+          }
+          return { model: m, ...MODEL_META[m], currentDepthM, totalSnowCm, daily, times };
+        });
+
+        state.modelCompareCache[key] = { ts: Date.now(), data: out };
+        return out;
+      }
+
+      function processOpenMeteo(raw) {
+        const elevM = Number.isFinite(raw.elevation) ? raw.elevation : null;
+        const dTimes = raw.daily?.time || [];
+        const hTimes = raw.hourly?.time || [];
+
+        // Index 0 is yesterday (past_days=1), index 1..10 are the 10-day forecast
+        const offset = dTimes.length > FORECAST_DAYS ? dTimes.length - FORECAST_DAYS : 0;
+
+        // Compute past 24h snowfall ending at current hour
+        let past24Cm = 0;
+        const curTime = raw.current?.time;
+        if (curTime && hTimes.length) {
+          const curHourPrefix = curTime.slice(0, 13);
+          let idx = hTimes.findIndex(t => t.startsWith(curHourPrefix));
+          if (idx < 0) idx = Math.min(24, hTimes.length - 1);
+          const start = Math.max(0, idx - 23);
+          for (let i = start; i <= idx; i++) {
+            const v = raw.hourly.snowfall?.[i];
+            if (Number.isFinite(v)) past24Cm += v;
+          }
+        } else if (offset > 0) {
+          past24Cm = raw.daily.snowfall_sum?.[0] ?? 0;
+        }
+
+        // Build 10-day array
+        const days = [];
+        for (let i = 0; i < FORECAST_DAYS; i++) {
+          const di = offset + i;
+          if (di >= dTimes.length) break;
+          const date = dTimes[di];
+
+          // Match hourly slots for this day
+          const snowDepths = [];
+          const freezeLevels = [];
+          const temps = [];
+          for (let h = 0; h < hTimes.length; h++) {
+            if (hTimes[h].startsWith(date)) {
+              const sd = raw.hourly.snow_depth?.[h];
+              const fl = raw.hourly.freezing_level_height?.[h];
+              const tp = raw.hourly.temperature_2m?.[h];
+              if (Number.isFinite(sd)) snowDepths.push(sd);
+              if (Number.isFinite(fl)) freezeLevels.push(fl);
+              if (Number.isFinite(tp)) temps.push(tp);
+            }
+          }
+
+          const endDepthM = snowDepths.length ? snowDepths[snowDepths.length - 1] : null;
+          const avgDepthM = snowDepths.length ? snowDepths.reduce((a, b) => a + b, 0) / snowDepths.length : null;
+          const maxFreezeM = freezeLevels.length ? Math.max(...freezeLevels) : null;
+          const minFreezeM = freezeLevels.length ? Math.min(...freezeLevels) : null;
+          const avgFreezeM = freezeLevels.length ? freezeLevels.reduce((a, b) => a + b, 0) / freezeLevels.length : null;
+
+          const snowfallCm = Number.isFinite(raw.daily.snowfall_sum?.[di]) ? raw.daily.snowfall_sum[di] : 0;
+          const precipMm = Number.isFinite(raw.daily.precipitation_sum?.[di]) ? raw.daily.precipitation_sum[di] : 0;
+          const tMaxC = Number.isFinite(raw.daily.temperature_2m_max?.[di]) ? raw.daily.temperature_2m_max[di] : null;
+          const tMinC = Number.isFinite(raw.daily.temperature_2m_min?.[di]) ? raw.daily.temperature_2m_min[di] : null;
+
+          // Rain-on-snow / mixed precip risk heuristic: notable liquid precip when freezing level > elevation or high > 35°F (1.8°C)
+          // Open-Meteo default snowfall (cm) uses ~7:1 ratio, so liquid eq ≈ snowfallCm * (10 / 7) mm
+          const snowWaterMm = snowfallCm * (10 / 7);
+          const liquidMm = Math.max(0, precipMm - snowWaterMm);
+          const rainRisk = (liquidMm >= 1.5 && ((elevM != null && avgFreezeM != null && avgFreezeM > elevM + 100) || (tMaxC != null && tMaxC > 1.8)))
+            || (tMaxC != null && tMaxC > 3.5 && liquidMm >= 2.0);
+
+          days.push({
+            date,
+            code: raw.daily.weather_code?.[di] ?? 0,
+            tMaxC,
+            tMinC,
+            snowfallCm,
+            precipMm,
+            precipProb: raw.daily.precipitation_probability_max?.[di] ?? null,
+            windMaxKmh: raw.daily.wind_speed_10m_max?.[di] ?? null,
+            gustMaxKmh: raw.daily.wind_gusts_10m_max?.[di] ?? null,
+            sunrise: raw.daily.sunrise?.[di] ?? null,
+            sunset: raw.daily.sunset?.[di] ?? null,
+            endDepthM,
+            avgDepthM,
+            minFreezeM,
+            maxFreezeM,
+            avgFreezeM,
+            rainRisk
+          });
+        }
+
+        const totalSnow10Cm = days.reduce((s, d) => s + d.snowfallCm, 0);
+        const snow48Cm = (days[0]?.snowfallCm || 0) + (days[1]?.snowfallCm || 0);
+        const peakDay = days.reduce((best, d) => (!best || d.snowfallCm > best.snowfallCm ? d : best), null);
+        const rainRiskDays = days.filter(d => d.rainRisk).length;
+        const endDepthM = days.length ? days[days.length - 1].endDepthM : null;
+
+        return {
+          elevM,
+          current: {
+            time: raw.current?.time ?? null,
+            tempC: raw.current?.temperature_2m ?? null,
+            snowDepthM: Number.isFinite(raw.current?.snow_depth) ? raw.current.snow_depth : null,
+            windKmh: raw.current?.wind_speed_10m ?? null,
+            gustKmh: raw.current?.wind_gusts_10m ?? null,
+            windDir: raw.current?.wind_direction_10m ?? null,
+            code: raw.current?.weather_code ?? 0
+          },
+          past24Cm,
+          days,
+          totalSnow10Cm,
+          snow48Cm,
+          peakDay,
+          rainRiskDays,
+          endDepthM
+        };
+      }
+
+      async function refreshAll() {
+        const refreshBtn = document.getElementById("refreshBtn");
+        refreshBtn.disabled = true;
+        refreshBtn.textContent = "Loading…";
+        state.snodasError = false;
+        setNotice("");
+
+        renderPlaces(); // show loading shimmer if empty
+
+        try {
+          const omBatch = await fetchOpenMeteoBatch(state.places, state.prefs.model);
+          const snodasPromises = state.places.map(p =>
+            fetchSnodasPoint(p.lat, p.lon).catch(err => {
+              state.snodasError = true;
+              console.warn("SNODAS failed for", p.name, err);
+              return { depthM: null, sweMm: null, validTime: null, error: true };
+            })
+          );
+          const snodasResults = await Promise.all(snodasPromises);
+
+          state.places.forEach((p, idx) => {
+            state.dataById[p.id] = {
+              om: processOpenMeteo(omBatch[idx]),
+              snodas: snodasResults[idx],
+              model: state.prefs.model
+            };
+          });
+
+          state.lastUpdated = new Date();
+          state.modelCompareCache = {};
+
+          const firstValid = snodasResults.find(s => s?.validTime)?.validTime;
+          if (firstValid) {
+            document.getElementById("snodasTimeNote").textContent = `NOAA SNODAS valid ${firstValid} UTC (~1 km grid) · Click anywhere on the map to inspect a spot.`;
+          }
+
+          if (state.snodasError) {
+            const isFile = location.protocol === "file:";
+            setNotice(isFile
+              ? "NOAA SNODAS blocks direct browser requests from file:// (Origin: null). Open-Meteo depth & 10-day forecasts work fine here — host this file on GitHub Pages, Cloudflare Pages, or Netlify Drop to also enable live NOAA ~1 km snow depth & map overlay."
+              : "Some NOAA SNODAS requests didn't respond (points outside the continental US or temporary service hiccup). Open-Meteo depth and 10-day forecasts are shown.");
+          }
+        } catch (err) {
+          console.error(err);
+          setNotice(`Could not load forecast data: ${err.message}. Check your connection and click Refresh.`);
+        } finally {
+          refreshBtn.disabled = false;
+          refreshBtn.textContent = "↻ Refresh";
+          renderAll();
+          if (state.openDetailId) openDetail(state.openDetailId, true);
+        }
+      }
+
+      function setNotice(msg) {
+        const el = document.getElementById("statusNotice");
+        if (!msg) {
+          el.classList.add("hidden");
+          el.textContent = "";
+        } else {
+          el.classList.remove("hidden");
+          el.textContent = msg;
+        }
+      }
+
+      // Sorting
+      function getSortedPlaces() {
+        const list = state.places.map((p, idx) => ({ p, idx, d: state.dataById[p.id] }));
+        const key = state.prefs.sort;
+        if (key === "custom") return list.map(x => x.p);
+
+        const metric = (item) => {
+          const d = item.d;
+          if (!d) return -Infinity;
+          switch (key) {
+            case "snodas_desc": return d.snodas?.depthM ?? -1;
+            case "om_desc": return d.om?.current?.snowDepthM ?? -1;
+            case "past24_desc": return d.om?.past24Cm ?? -1;
+            case "snow48_desc": return d.om?.snow48Cm ?? -1;
+            case "snow10_desc": return d.om?.totalSnow10Cm ?? -1;
+            case "end_desc": return d.om?.endDepthM ?? -1;
+            case "name": return item.p.name.toLowerCase();
+            default: return item.idx;
+          }
+        };
+
+        list.sort((a, b) => {
+          const ma = metric(a), mb = metric(b);
+          if (key === "name") return ma.localeCompare(mb);
+          if (mb !== ma) return mb - ma;
+          return a.idx - b.idx;
+        });
+        return list.map(x => x.p);
+      }
+
+      // Mini SVG Spark Bars (10-day snowfall)
+      function renderSparkBars(days, width = 220, height = 38) {
+        if (!days?.length) return "";
+        const vals = days.map(d => snowNumFromCm(d.snowfallCm));
+        const max = Math.max(isImp() ? 2 : 5, ...vals);
+        const gap = 3;
+        const barW = (width - gap * (days.length - 1)) / days.length;
+        const bars = days.map((d, i) => {
+          const v = vals[i];
+          const bh = Math.max(v > 0.05 ? 3 : 1.5, (v / max) * (height - 14));
+          const x = i * (barW + gap);
+          const y = height - 12 - bh;
+          const color = d.rainRisk ? "#f5a623" : v >= (isImp() ? 1.5 : 3.8) ? "#56c596" : v > 0.05 ? "#7ec8f2" : "#253847";
+          return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${color}"><title>${esc(fmtDayShort(d.date))}: ${esc(snowFromCm(d.snowfallCm))}${d.rainRisk ? " (rain risk)" : ""}</title></rect>
+            <text x="${(x + barW / 2).toFixed(1)}" y="${height - 2}" text-anchor="middle" font-size="8.5" fill="#7f97aa">${esc(fmtDayTiny(d.date))}</text>`;
+        }).join("");
+        return `<svg viewBox="0 0 ${width} ${height}" width="100%" height="${height}" role="img" aria-label="10-day snowfall bars">${bars}</svg>`;
+      }
+
+      // Render KPIs
+      function renderKpis() {
+        const items = state.places.map(p => ({ p, d: state.dataById[p.id] })).filter(x => x.d?.om);
+        if (!items.length) return;
+
+        const bestSnodas = items.filter(x => x.d.snodas?.depthM != null).sort((a, b) => b.d.snodas.depthM - a.d.snodas.depthM)[0];
+        const bestOM = [...items].sort((a, b) => (b.d.om.current.snowDepthM ?? -1) - (a.d.om.current.snowDepthM ?? -1))[0];
+        if (bestSnodas) {
+          document.getElementById("kpiDeepVal").textContent = depthFromM(bestSnodas.d.snodas.depthM);
+          document.getElementById("kpiDeepSub").textContent = `${bestSnodas.p.name} · OM: ${depthFromM(bestSnodas.d.om.current.snowDepthM)}`;
+        } else {
+          document.getElementById("kpiDeepVal").textContent = depthFromM(bestOM.d.om.current.snowDepthM);
+          document.getElementById("kpiDeepSub").textContent = `${bestOM.p.name} (Open-Meteo)`;
+        }
+
+        const best10 = [...items].sort((a, b) => b.d.om.totalSnow10Cm - a.d.om.totalSnow10Cm)[0];
+        document.getElementById("kpiSnowVal").textContent = snowFromCm(best10.d.om.totalSnow10Cm);
+        document.getElementById("kpiSnowSub").textContent = `${best10.p.name} · Peak ${best10.d.om.peakDay ? fmtDayShort(best10.d.om.peakDay.date) : "—"}`;
+
+        const best48 = [...items].sort((a, b) => b.d.om.snow48Cm - a.d.om.snow48Cm)[0];
+        document.getElementById("kpi48Val").textContent = snowFromCm(best48.d.om.snow48Cm);
+        document.getElementById("kpi48Sub").textContent = best48.p.name;
+
+        const bestEnd = [...items].sort((a, b) => (b.d.om.endDepthM ?? -1) - (a.d.om.endDepthM ?? -1))[0];
+        document.getElementById("kpiEndVal").textContent = depthFromM(bestEnd.d.om.endDepthM);
+        document.getElementById("kpiEndSub").textContent = `${bestEnd.p.name} (${MODEL_META[state.prefs.model].label})`;
+      }
+
+      // Render Cards & Table
+      function renderPlaces() {
+        const sorted = getSortedPlaces();
+        const grid = document.getElementById("cardsGrid");
+        const tbody = document.getElementById("compareTbody");
+
+        grid.classList.toggle("hidden", state.prefs.view !== "cards");
+        document.getElementById("tableWrap").classList.toggle("hidden", state.prefs.view !== "table");
+
+        grid.innerHTML = sorted.map(p => {
+          const d = state.dataById[p.id];
+          if (!d) {
+            return `<article class="card loading" data-id="${esc(p.id)}">
+              <div class="card-head"><div><div class="card-title">${esc(p.name)}</div><div class="card-sub">${esc(p.note || `${p.lat.toFixed(3)}, ${p.lon.toFixed(3)}`)}</div></div></div>
+              <div class="meta-line">Loading snow depth &amp; 10-day forecast…</div>
+            </article>`;
+          }
+          const om = d.om;
+          const sn = d.snodas;
+          const [, curIcon] = wmoInfo(om.current.code);
+          const today = om.days[0];
+          const badge = om.snow48Cm >= 5.0
+            ? `<span class="pill pill-fresh">+${esc(snowFromCm(om.snow48Cm))} / 48h</span>`
+            : om.totalSnow10Cm >= 7.5
+              ? `<span class="pill pill-snow">${esc(snowFromCm(om.totalSnow10Cm))} / 10d</span>`
+              : om.rainRiskDays > 0
+                ? `<span class="pill pill-warn">${om.rainRiskDays} rain risk</span>`
+                : `<span class="pill pill-muted">${esc(tempFromC(om.current.tempC))} ${curIcon}</span>`;
+
+          return `<article class="card" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Open 10-day forecast for ${esc(p.name)}">
+            <div class="card-head">
+              <div>
+                <div class="card-title">${esc(p.name)}</div>
+                <div class="card-sub">${esc(p.note || `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`)} · ${esc(elevFromM(om.elevM))}</div>
+              </div>
+              ${badge}
+            </div>
+
+            <div class="stat-grid">
+              <div class="stat-box">
+                <div class="lbl"><span class="dot" style="background:var(--snodas)"></span>SNODAS Base</div>
+                <div class="val">${esc(depthFromM(sn?.depthM))}</div>
+                <div class="sub">${sn?.sweMm != null ? `SWE ${esc(precipFromMm(sn.sweMm))} · ~1 km` : (sn?.error ? "Unavailable" : "~1 km US model")}</div>
+              </div>
+              <div class="stat-box">
+                <div class="lbl"><span class="dot" style="background:var(--gfs)"></span>Open-Meteo Base</div>
+                <div class="val">${esc(depthFromM(om.current.snowDepthM))}</div>
+                <div class="sub">24h new: ${esc(snowFromCm(om.past24Cm))}</div>
+              </div>
+            </div>
+
+            <div class="spark-wrap">
+              <div class="spark-head">
+                <span>10-Day Snowfall Forecast</span>
+                <strong>${esc(snowFromCm(om.totalSnow10Cm))} total · Day 10: ${esc(depthFromM(om.endDepthM))}</strong>
+              </div>
+              ${renderSparkBars(om.days, 280, 42)}
+            </div>
+
+            <div class="card-foot">
+              <span>${curIcon} ${esc(tempFromC(om.current.tempC))} · Wind ${esc(windFromKmh(om.current.windKmh))} ${esc(compass(om.current.windDir))} (g ${esc(windFromKmh(om.current.gustKmh))})</span>
+              <span>${today?.sunrise ? `${esc(fmtTime(today.sunrise))}–${esc(fmtTime(today.sunset))}` : ""}</span>
+            </div>
+          </article>`;
+        }).join("");
+
+        tbody.innerHTML = sorted.map(p => {
+          const d = state.dataById[p.id];
+          if (!d) return `<tr><td><strong>${esc(p.name)}</strong></td><td colspan="9" class="meta-line">Loading…</td></tr>`;
+          const om = d.om;
+          const sn = d.snodas;
+          const peakText = om.peakDay && om.peakDay.snowfallCm > 0.1
+            ? `${fmtDayShort(om.peakDay.date)} (${snowFromCm(om.peakDay.snowfallCm)})`
+            : "—";
+          return `<tr data-id="${esc(p.id)}">
+            <td><strong>${esc(p.name)}</strong><div class="meta-line">${esc(elevFromM(om.elevM))}</div></td>
+            <td class="num"><strong>${esc(depthFromM(sn?.depthM))}</strong></td>
+            <td class="num">${esc(depthFromM(om.current.snowDepthM))}</td>
+            <td class="num">${esc(snowFromCm(om.past24Cm))}</td>
+            <td class="num">${esc(snowFromCm(om.snow48Cm))}</td>
+            <td class="num" style="color:var(--accent); font-weight:600;">${esc(snowFromCm(om.totalSnow10Cm))}</td>
+            <td class="num"><strong>${esc(depthFromM(om.endDepthM))}</strong></td>
+            <td class="num">${esc(peakText)}</td>
+            <td class="num">${om.rainRiskDays > 0 ? `<span class="pill pill-warn">${om.rainRiskDays}d</span>` : `<span class="meta-line">0d</span>`}</td>
+            <td style="width:150px;">${renderSparkBars(om.days, 140, 28)}</td>
+          </tr>`;
+        }).join("");
+
+        // Attach handlers
+        grid.querySelectorAll(".card").forEach(card => {
+          const open = () => openDetail(card.dataset.id);
+          card.addEventListener("click", open);
+          card.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+        });
+        tbody.querySelectorAll("tr[data-id]").forEach(tr => {
+          tr.addEventListener("click", () => openDetail(tr.dataset.id));
+        });
+      }
+
+      // Detail SVG charts
+      function renderSnowAndBaseChart(om, snodas) {
+        const days = om.days;
+        if (!days.length) return "";
+        const W = 820, H = 225;
+        const pad = { top: 18, right: 50, bottom: 34, left: 46 };
+        const iw = W - pad.left - pad.right;
+        const ih = H - pad.top - pad.bottom;
+
+        const snowVals = days.map(d => snowNumFromCm(d.snowfallCm));
+        const depthVals = days.map(d => depthNumFromM(d.endDepthM));
+        const snVal = depthNumFromM(snodas?.depthM);
+
+        const maxSnow = Math.max(isImp() ? 4 : 10, ...snowVals) * 1.15;
+        const maxDepth = Math.max(isImp() ? 6 : 15, ...depthVals.filter(v => v != null), snVal ?? 0) * 1.18;
+
+        const slotW = iw / days.length;
+        const barW = Math.max(12, slotW * 0.56);
+
+        // Horizontal grid lines (4 ticks)
+        let gridSvg = "";
+        for (let t = 0; t <= 4; t++) {
+          const frac = t / 4;
+          const y = pad.top + ih - frac * ih;
+          const sLbl = (maxSnow * frac).toFixed(maxSnow < 6 ? 1 : 0);
+          const dLbl = (maxDepth * frac).toFixed(maxDepth < 8 ? 1 : 0);
+          gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="#1e2e3b" stroke-width="1"/>
+            <text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#7ec8f2">${sLbl}</text>
+            <text x="${W - pad.right + 8}" y="${(y + 4).toFixed(1)}" text-anchor="start" font-size="10.5" fill="#4de0b2">${dLbl}</text>`;
+        }
+
+        // Daily snow bars
+        const bars = days.map((d, i) => {
+          const v = snowVals[i];
+          const bh = Math.max(0, (v / maxSnow) * ih);
+          const x = pad.left + i * slotW + (slotW - barW) / 2;
+          const y = pad.top + ih - bh;
+          const fill = d.rainRisk ? "#f5a623" : "#7ec8f2";
+          const valLabel = v >= (isImp() ? 0.1 : 0.25)
+            ? `<text x="${(x + barW / 2).toFixed(1)}" y="${Math.max(pad.top + 10, y - 5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="600" fill="${fill}">${v.toFixed(1)}</text>`
+            : "";
+          return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${fill}" fill-opacity="0.88"><title>${esc(fmtDayShort(d.date))}: ${esc(snowFromCm(d.snowfallCm))} snow · End base ${esc(depthFromM(d.endDepthM))}${d.rainRisk ? " · Rain risk" : ""}</title></rect>
+            ${valLabel}
+            <text x="${(x + barW / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="10.5" fill="#98aec0">${esc(fmtDayShort(d.date))}</text>`;
+        }).join("");
+
+        // Base depth line
+        const pts = days.map((d, i) => {
+          const dv = depthVals[i];
+          if (dv == null) return null;
+          const x = pad.left + i * slotW + slotW / 2;
+          const y = pad.top + ih - (dv / maxDepth) * ih;
+          return { x, y, dv, date: d.date };
+        }).filter(Boolean);
+
+        const linePath = pts.map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
+        const dots = pts.map(pt => `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.6" fill="#0c141b" stroke="#4de0b2" stroke-width="2"><title>${esc(fmtDayShort(pt.date))} end base: ${pt.dv.toFixed(1)} ${depthUnit()}</title></circle>`).join("");
+
+        // SNODAS baseline dashed line
+        let snLine = "";
+        if (snVal != null) {
+          const sy = pad.top + ih - (snVal / maxDepth) * ih;
+          snLine = `<line x1="${pad.left}" y1="${sy.toFixed(1)}" x2="${W - pad.right}" y2="${sy.toFixed(1)}" stroke="#4de0b2" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.7"/>
+            <text x="${pad.left + 4}" y="${Math.max(pad.top + 11, sy - 4).toFixed(1)}" font-size="9.5" fill="#4de0b2">SNODAS today: ${snVal.toFixed(1)} ${depthUnit()}</text>`;
+        }
+
+        return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="10-day snowfall and projected base chart">
+          ${gridSvg}
+          ${snLine}
+          ${bars}
+          <path d="${linePath}" fill="none" stroke="#4de0b2" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+          ${dots}
+          <text x="${pad.left - 8}" y="${pad.top - 5}" text-anchor="end" font-size="9.5" fill="#7ec8f2">snow (${depthUnit()})</text>
+          <text x="${W - pad.right + 8}" y="${pad.top - 5}" text-anchor="start" font-size="9.5" fill="#4de0b2">base (${depthUnit()})</text>
+        </svg>`;
+      }
+
+      function renderFreezeChart(om) {
+        const days = om.days;
+        if (!days.length || om.elevM == null) return `<div class="meta-line">Elevation data unavailable for freezing-level chart.</div>`;
+        const W = 820, H = 140;
+        const pad = { top: 16, right: 20, bottom: 26, left: 54 };
+        const iw = W - pad.left - pad.right;
+        const ih = H - pad.top - pad.bottom;
+
+        const elev = elevNumFromM(om.elevM);
+        const avgs = days.map(d => elevNumFromM(d.avgFreezeM));
+        const allVals = [elev, ...avgs.filter(v => v != null)];
+        const minV = Math.max(0, Math.min(...allVals) - (isImp() ? 500 : 150));
+        const maxV = Math.max(...allVals) + (isImp() ? 700 : 200);
+        const range = Math.max(100, maxV - minV);
+        const yOf = v => pad.top + ih - ((v - minV) / range) * ih;
+        const slotW = iw / days.length;
+
+        const ey = yOf(elev);
+        const pts = days.map((d, i) => avgs[i] == null ? null : ({ x: pad.left + i * slotW + slotW / 2, y: yOf(avgs[i]), v: avgs[i], date: d.date })).filter(Boolean);
+        const path = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+        const dots = pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.4" fill="${p.v > elev ? "#f5a623" : "#7ec8f2"}"><title>${esc(fmtDayShort(p.date))}: avg freeze ${Math.round(p.v).toLocaleString()} ${elevUnit()}</title></circle>`).join("");
+        const xLbls = days.map((d, i) => `<text x="${(pad.left + i * slotW + slotW / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#98aec0">${esc(fmtDayShort(d.date))}</text>`).join("");
+
+        return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="10-day freezing level vs spot elevation">
+          <line x1="${pad.left}" y1="${pad.top}" x2="${W - pad.right}" y2="${pad.top}" stroke="#1e2e3b"/>
+          <line x1="${pad.left}" y1="${pad.top + ih}" x2="${W - pad.right}" y2="${pad.top + ih}" stroke="#1e2e3b"/>
+          <text x="${pad.left - 8}" y="${pad.top + 4}" text-anchor="end" font-size="10" fill="#6f8699">${Math.round(maxV).toLocaleString()}</text>
+          <text x="${pad.left - 8}" y="${pad.top + ih + 4}" text-anchor="end" font-size="10" fill="#6f8699">${Math.round(minV).toLocaleString()}</text>
+          <line x1="${pad.left}" y1="${ey.toFixed(1)}" x2="${W - pad.right}" y2="${ey.toFixed(1)}" stroke="#56c596" stroke-width="1.4" stroke-dasharray="5 4"/>
+          <text x="${W - pad.right - 4}" y="${Math.max(pad.top + 10, ey - 4).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#56c596">Spot elev: ${Math.round(elev).toLocaleString()} ${elevUnit()}</text>
+          <path d="${path}" fill="none" stroke="#b9a4ff" stroke-width="2.2" stroke-linejoin="round"/>
+          ${dots}
+          ${xLbls}
+        </svg>`;
+      }
+
+      // Open Detail Modal
+      async function openDetail(id, preserveScroll = false) {
+        const place = state.places.find(p => p.id === id);
+        const d = state.dataById[id];
+        if (!place || !d) return;
+
+        state.openDetailId = id;
+        const om = d.om;
+        const sn = d.snodas;
+        const backdrop = document.getElementById("detailBackdrop");
+        const body = document.getElementById("detailBody");
+
+        document.getElementById("detailTitle").textContent = place.name;
+        document.getElementById("detailSubtitle").textContent = `${place.note ? place.note + " · " : ""}${place.lat.toFixed(4)}, ${place.lon.toFixed(4)} · ${elevFromM(om.elevM)} · Model: ${MODEL_META[d.model].label}`;
+
+        const daysRows = om.days.map(day => {
+          const [wText, wIcon] = wmoInfo(day.code);
+          const flText = day.avgFreezeM != null ? elevFromM(day.avgFreezeM) : "—";
+          const flWarn = om.elevM != null && day.avgFreezeM != null && day.avgFreezeM > om.elevM + 100;
+          return `<tr>
+            <td><strong>${esc(fmtDayShort(day.date))}</strong></td>
+            <td>${wIcon} ${esc(wText)}</td>
+            <td class="num" style="color:${day.rainRisk ? "var(--warn)" : day.snowfallCm > 0.25 ? "var(--accent)" : "var(--muted)"}; font-weight:600;">${esc(snowFromCm(day.snowfallCm))}</td>
+            <td class="num">${esc(depthFromM(day.endDepthM))}</td>
+            <td class="num">${esc(precipFromMm(day.precipMm))}${day.precipProb != null ? ` <span class="meta-line">${day.precipProb}%</span>` : ""}</td>
+            <td class="num">${esc(tempFromC(day.tMinC))} / ${esc(tempFromC(day.tMaxC))}</td>
+            <td class="num">${esc(windFromKmh(day.windMaxKmh))} <span class="meta-line">g ${esc(windFromKmh(day.gustMaxKmh))}</span></td>
+            <td class="num" style="color:${flWarn ? "var(--warn)" : "var(--good)"};">${esc(flText)}</td>
+            <td>${day.rainRisk ? `<span class="pill pill-warn">Rain risk</span>` : `<span class="meta-line">OK</span>`}</td>
+          </tr>`;
+        }).join("");
+
+        const spotWxUrl = `https://spotwx.com/products/grib_index.php?model=hrrr&lat=${place.lat.toFixed(4)}&lon=${place.lon.toFixed(4)}&tz=America/New_York`;
+        const gmapsUrl = `https://www.google.com/maps?q=${place.lat.toFixed(5)},${place.lon.toFixed(5)}`;
+        const nohrscUrl = `https://www.nohrsc.noaa.gov/interactive/html/map.html?var=ssm_depth&point=${place.lat.toFixed(4)},${place.lon.toFixed(4)}`;
+
+        const scrollY = preserveScroll ? backdrop.scrollTop : 0;
+        body.innerHTML = `
+          <div class="model-grid" id="modelCompareGrid">
+            <div class="model-chip">
+              <div class="mname"><span class="dot" style="background:var(--snodas)"></span>SNODAS (~1 km)</div>
+              <div class="mval">${esc(depthFromM(sn?.depthM))}</div>
+              <div class="msub">${sn?.sweMm != null ? `SWE ${esc(precipFromMm(sn.sweMm))}` : (sn?.error ? "Blocked / N/A" : "US daily model")}</div>
+            </div>
+            <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--gfs)"></span>GFS</div><div class="mval">…</div><div class="msub">Loading…</div></div>
+            <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--ecmwf)"></span>ECMWF IFS</div><div class="mval">…</div><div class="msub">Loading…</div></div>
+            <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--icon)"></span>ICON</div><div class="mval">…</div><div class="msub">Loading…</div></div>
+            <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--gem)"></span>GEM</div><div class="mval">…</div><div class="msub">Loading…</div></div>
+          </div>
+
+          <div class="chart-panel">
+            <div class="chart-title">
+              <h3>10-Day Snowfall &amp; Projected Base (${esc(MODEL_META[d.model].label)})</h3>
+              <div class="legend-inline">
+                <span><i class="dot" style="background:#7ec8f2"></i>Daily snow</span>
+                <span><i class="dot" style="background:#f5a623"></i>Rain-risk day</span>
+                <span><i class="dot" style="background:#4de0b2"></i>End-of-day base</span>
+              </div>
+            </div>
+            ${renderSnowAndBaseChart(om, sn)}
+          </div>
+
+          <div class="chart-panel">
+            <div class="chart-title">
+              <h3>Freezing Level vs. Spot Elevation</h3>
+              <div class="legend-inline">
+                <span><i class="dot" style="background:#7ec8f2"></i>At/below freezing (snow)</span>
+                <span><i class="dot" style="background:#f5a623"></i>Above spot elevation (rain/melt)</span>
+              </div>
+            </div>
+            ${renderFreezeChart(om)}
+          </div>
+
+          <div class="day-table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Day</th>
+                  <th>Sky</th>
+                  <th class="num">Snow</th>
+                  <th class="num">End Base</th>
+                  <th class="num">Precip</th>
+                  <th class="num">Low / High</th>
+                  <th class="num">Wind</th>
+                  <th class="num">Freeze Lvl</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>${daysRows}</tbody>
+            </table>
+          </div>
+
+          <div class="links-row">
+            <a class="btn btn-sm" href="${spotWxUrl}" target="_blank" rel="noopener">Open in SpotWx ↗</a>
+            <a class="btn btn-sm" href="${nohrscUrl}" target="_blank" rel="noopener">NOAA NOHRSC Map ↗</a>
+            <a class="btn btn-sm" href="${gmapsUrl}" target="_blank" rel="noopener">Google Maps ↗</a>
+            <a class="btn btn-sm" href="https://snow.huntgrid.net/today" target="_blank" rel="noopener">HuntGrid Today ↗</a>
+          </div>
+        `;
+
+        backdrop.classList.add("open");
+        backdrop.scrollTop = scrollY;
+
+        // Async fill multi-model spread
+        try {
+          const models = await fetchModelComparison(place);
+          if (state.openDetailId !== id) return;
+          const mGrid = document.getElementById("modelCompareGrid");
+          if (!mGrid) return;
+          mGrid.innerHTML = `
+            <div class="model-chip">
+              <div class="mname"><span class="dot" style="background:var(--snodas)"></span>SNODAS (~1 km)</div>
+              <div class="mval">${esc(depthFromM(sn?.depthM))}</div>
+              <div class="msub">${sn?.sweMm != null ? `SWE ${esc(precipFromMm(sn.sweMm))}` : (sn?.error ? "Blocked / N/A" : "US daily base")}</div>
+            </div>
+            ${models.map(m => `
+              <div class="model-chip">
+                <div class="mname"><span class="dot" style="background:${m.color}"></span>${esc(m.label)}</div>
+                <div class="mval">${esc(depthFromM(m.currentDepthM))}</div>
+                <div class="msub">10d snow: ${esc(snowFromCm(m.totalSnowCm))}</div>
+              </div>
+            `).join("")}
+          `;
+        } catch (err) {
+          console.warn("Model compare failed:", err);
+        }
+      }
+
+      function closeDetail() {
+        state.openDetailId = null;
+        document.getElementById("detailBackdrop").classList.remove("open");
+      }
+
+      // Place add/edit modal
+      function openPlaceModal(existing = null, prefillCoords = null) {
+        const isEdit = Boolean(existing);
+        document.getElementById("placeModalTitle").textContent = isEdit ? "Edit Place" : "Add Place";
+        document.getElementById("placeId").value = isEdit ? existing.id : "";
+        document.getElementById("placeName").value = isEdit ? existing.name : "";
+        document.getElementById("placeNote").value = isEdit ? (existing.note || "") : "";
+        document.getElementById("placeLat").value = isEdit ? existing.lat.toFixed(4) : (prefillCoords ? prefillCoords.lat.toFixed(4) : "");
+        document.getElementById("placeLon").value = isEdit ? existing.lon.toFixed(4) : (prefillCoords ? prefillCoords.lon.toFixed(4) : "");
+        document.getElementById("deletePlaceBtn").classList.toggle("hidden", !isEdit);
+        document.getElementById("placeBackdrop").classList.add("open");
+        document.getElementById("placeName").focus();
+      }
+
+      function closePlaceModal() {
+        document.getElementById("placeBackdrop").classList.remove("open");
+      }
+
+      // Map
+      function initMap() {
+        if (!window.L) return;
+        const map = L.map("map", { scrollWheelZoom: false }).setView([42.68, -77.55], 7);
+        state.map = map;
+
+        state.baseLayers.dark = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+          attribution: "&copy; OpenStreetMap &copy; CARTO",
+          maxZoom: 18
+        }).addTo(map);
+
+        state.baseLayers.topo = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+          attribution: "&copy; OpenStreetMap, SRTM | OpenTopoMap",
+          maxZoom: 16
+        });
+
+        state.markersLayer = L.layerGroup().addTo(map);
+
+        let overlayTimer = null;
+        const updateSnodasOverlay = () => {
+          const enabled = document.getElementById("toggleSnodas").checked;
+          if (state.snodasOverlay) {
+            map.removeLayer(state.snodasOverlay);
+            state.snodasOverlay = null;
+          }
+          if (!enabled) return;
+          const b = map.getBounds();
+          const size = map.getSize();
+          const w = Math.min(1200, Math.max(256, Math.round(size.x)));
+          const h = Math.min(1200, Math.max(256, Math.round(size.y)));
+          const bbox = `${b.getWest().toFixed(4)},${b.getSouth().toFixed(4)},${b.getEast().toFixed(4)},${b.getNorth().toFixed(4)}`;
+          const url = `${NOAA_BASE}/export?bbox=${bbox}&bboxSR=4326&imageSR=3857&size=${w},${h}&format=png32&transparent=true&layers=show:0&f=image`;
+          state.snodasOverlay = L.imageOverlay(url, b, { opacity: 0.52, interactive: false }).addTo(map);
+        };
+
+        map.on("moveend", () => {
+          clearTimeout(overlayTimer);
+          overlayTimer = setTimeout(updateSnodasOverlay, 220);
+        });
+        document.getElementById("toggleSnodas").addEventListener("change", updateSnodasOverlay);
+        updateSnodasOverlay();
+
+        // Click anywhere to probe depth + 10-day snow
+        map.on("click", async (e) => {
+          const { lat, lng } = e.latlng;
+          if (state.probeMarker) map.removeLayer(state.probeMarker);
+          state.probeMarker = L.circleMarker([lat, lng], {
+            radius: 7, color: "#fff", weight: 2, fillColor: "#f5a623", fillOpacity: 0.9
+          }).addTo(map);
+
+          const popup = L.popup({ closeButton: true })
+            .setLatLng([lat, lng])
+            .setContent(`<div style="min-width:190px;"><strong>${lat.toFixed(4)}, ${lng.toFixed(4)}</strong><div class="meta-line" style="margin-top:4px;">Fetching depth &amp; 10-day snow…</div></div>`)
+            .openOn(map);
+
+          try {
+            const [omArr, sn] = await Promise.all([
+              fetchOpenMeteoBatch([{ lat, lon: lng }], state.prefs.model),
+              fetchSnodasPoint(lat, lng).catch(() => ({ depthM: null, sweMm: null }))
+            ]);
+            const om = processOpenMeteo(omArr[0]);
+            const wrap = document.createElement("div");
+            wrap.style.minWidth = "205px";
+            wrap.innerHTML = `
+              <div style="font-weight:700; font-size:13px;">${lat.toFixed(4)}, ${lng.toFixed(4)}</div>
+              <div class="meta-line" style="margin-bottom:6px;">Elev: ${esc(elevFromM(om.elevM))}</div>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px; font-size:12px;">
+                <div><span class="meta-line">SNODAS Base</span><br><strong>${esc(depthFromM(sn?.depthM))}</strong></div>
+                <div><span class="meta-line">OM Base</span><br><strong>${esc(depthFromM(om.current.snowDepthM))}</strong></div>
+                <div><span class="meta-line">10-Day Snow</span><br><strong style="color:#7ec8f2">${esc(snowFromCm(om.totalSnow10Cm))}</strong></div>
+                <div><span class="meta-line">Day-10 Base</span><br><strong>${esc(depthFromM(om.endDepthM))}</strong></div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" style="width:100%; justify-content:center;" data-save-pin="1">+ Save This Spot</button>
+            `;
+            wrap.querySelector("[data-save-pin]").addEventListener("click", () => {
+              map.closePopup();
+              openPlaceModal(null, { lat, lon: lng });
+            });
+            popup.setContent(wrap);
+          } catch (err) {
+            popup.setContent(`<div class="meta-line">Could not load data: ${esc(err.message)}</div>`);
+          }
+        });
+
+        renderMapMarkers();
+      }
+
+      function renderMapMarkers() {
+        if (!state.map || !state.markersLayer) return;
+        state.markersLayer.clearLayers();
+        const bounds = [];
+
+        state.places.forEach(p => {
+          const d = state.dataById[p.id];
+          const primaryDepth = d?.snodas?.depthM != null ? d.snodas.depthM : d?.om?.current?.snowDepthM;
+          const color = primaryDepth == null ? "#98aec0" : primaryDepth >= 0.30 ? "#4de0b2" : primaryDepth >= 0.10 ? "#7ec8f2" : primaryDepth >= 0.02 ? "#a5c8df" : "#5e7487";
+          const marker = L.circleMarker([p.lat, p.lon], {
+            radius: 8, color: "#0c141b", weight: 2, fillColor: color, fillOpacity: 0.95
+          }).addTo(state.markersLayer);
+
+          const labelTxt = d ? `${p.name} · ${depthFromM(primaryDepth, 1)}` : p.name;
+          marker.bindTooltip(labelTxt, { permanent: true, direction: "top", offset: [0, -8], className: "pin-label" });
+          marker.on("click", () => openDetail(p.id));
+          bounds.push([p.lat, p.lon]);
+        });
+
+        if (bounds.length && !state.hasFitBounds) {
+          state.map.fitBounds(bounds, { padding: [36, 36], maxZoom: 9 });
+          state.hasFitBounds = true;
+        }
+      }
+
+      function renderAll() {
+        document.getElementById("unitImp").classList.toggle("active", isImp());
+        document.getElementById("unitMet").classList.toggle("active", !isImp());
+        document.getElementById("viewCards").classList.toggle("active", state.prefs.view === "cards");
+        document.getElementById("viewTable").classList.toggle("active", state.prefs.view === "table");
+        document.getElementById("modelSelect").value = state.prefs.model;
+        document.getElementById("sortSelect").value = state.prefs.sort;
+        document.getElementById("rampMax").textContent = isImp() ? "40+ in" : "100+ cm";
+
+        if (state.lastUpdated) {
+          document.getElementById("updatedMeta").textContent =
+            `Updated ${state.lastUpdated.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ${state.places.length} saved spots · Model: ${MODEL_META[state.prefs.model].label}`;
+        }
+
+        renderKpis();
+        renderPlaces();
+        renderMapMarkers();
+      }
+
+      // Wire events
+      document.getElementById("unitImp").addEventListener("click", () => {
+        state.prefs.unit = "imp"; savePrefs(); renderAll();
+        if (state.openDetailId) openDetail(state.openDetailId, true);
+      });
+      document.getElementById("unitMet").addEventListener("click", () => {
+        state.prefs.unit = "met"; savePrefs(); renderAll();
+        if (state.openDetailId) openDetail(state.openDetailId, true);
+      });
+      document.getElementById("viewCards").addEventListener("click", () => { state.prefs.view = "cards"; savePrefs(); renderAll(); });
+      document.getElementById("viewTable").addEventListener("click", () => { state.prefs.view = "table"; savePrefs(); renderAll(); });
+      document.getElementById("sortSelect").addEventListener("change", (e) => { state.prefs.sort = e.target.value; savePrefs(); renderPlaces(); });
+      document.getElementById("modelSelect").addEventListener("change", (e) => { state.prefs.model = e.target.value; savePrefs(); refreshAll(); });
+      document.getElementById("refreshBtn").addEventListener("click", refreshAll);
+      document.getElementById("addPlaceBtn").addEventListener("click", () => openPlaceModal(null));
+
+      document.querySelectorAll("th[data-sort]").forEach(th => {
+        th.addEventListener("click", () => {
+          state.prefs.sort = th.dataset.sort;
+          savePrefs();
+          renderAll();
+        });
+      });
+
+      document.getElementById("baseDark").addEventListener("click", () => {
+        if (!state.map) return;
+        state.map.removeLayer(state.baseLayers.topo);
+        state.baseLayers.dark.addTo(state.map);
+        document.getElementById("baseDark").classList.add("active");
+        document.getElementById("baseTopo").classList.remove("active");
+      });
+      document.getElementById("baseTopo").addEventListener("click", () => {
+        if (!state.map) return;
+        state.map.removeLayer(state.baseLayers.dark);
+        state.baseLayers.topo.addTo(state.map);
+        document.getElementById("baseTopo").classList.add("active");
+        document.getElementById("baseDark").classList.remove("active");
+      });
+
+      document.getElementById("closeDetailBtn").addEventListener("click", closeDetail);
+      document.getElementById("detailBackdrop").addEventListener("click", (e) => { if (e.target.id === "detailBackdrop") closeDetail(); });
+      document.getElementById("editFromDetailBtn").addEventListener("click", () => {
+        const p = state.places.find(x => x.id === state.openDetailId);
+        if (p) openPlaceModal(p);
+      });
+
+      document.getElementById("closePlaceBtn").addEventListener("click", closePlaceModal);
+      document.getElementById("cancelPlaceBtn").addEventListener("click", closePlaceModal);
+      document.getElementById("placeBackdrop").addEventListener("click", (e) => { if (e.target.id === "placeBackdrop") closePlaceModal(); });
+
+      document.getElementById("placeForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const id = document.getElementById("placeId").value.trim();
+        const name = document.getElementById("placeName").value.trim();
+        const note = document.getElementById("placeNote").value.trim();
+        const lat = parseFloat(document.getElementById("placeLat").value);
+        const lon = parseFloat(document.getElementById("placeLon").value);
+        if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+
+        if (id) {
+          const idx = state.places.findIndex(p => p.id === id);
+          if (idx >= 0) state.places[idx] = { id, name, note, lat, lon };
+        } else {
+          state.places.push({ id: slugify(name), name, note, lat, lon });
+        }
+        savePlaces();
+        closePlaceModal();
+        state.hasFitBounds = false;
+        await refreshAll();
+      });
+
+      document.getElementById("deletePlaceBtn").addEventListener("click", () => {
+        const id = document.getElementById("placeId").value;
+        if (!id) return;
+        state.places = state.places.filter(p => p.id !== id);
+        delete state.dataById[id];
+        savePlaces();
+        closePlaceModal();
+        closeDetail();
+        state.hasFitBounds = false;
+        renderAll();
+      });
+
+      document.getElementById("exportBtn").addEventListener("click", () => {
+        const blob = new Blob([JSON.stringify(state.places, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "snowbase-places.json";
+        a.click();
+        URL.revokeObjectURL(a.href);
+      });
+
+      document.getElementById("importInput").addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        try {
+          const parsed = JSON.parse(await file.text());
+          if (!Array.isArray(parsed)) throw new Error("Expected a JSON array of places.");
+          const clean = parsed.filter(p => p && typeof p.name === "string" && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)))
+            .map(p => ({ id: p.id || slugify(p.name), name: p.name.trim(), note: p.note || "", lat: Number(p.lat), lon: Number(p.lon) }));
+          if (!clean.length) throw new Error("No valid places found.");
+          state.places = clean;
+          savePlaces();
+          state.hasFitBounds = false;
+          await refreshAll();
+        } catch (err) {
+          setNotice(`Import failed: ${err.message}`);
+        } finally {
+          e.target.value = "";
+        }
+      });
+
+      document.getElementById("resetBtn").addEventListener("click", async () => {
+        state.places = DEFAULT_PLACES.map(p => ({ ...p }));
+        savePlaces();
+        state.hasFitBounds = false;
+        await refreshAll();
+      });
+
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          if (document.getElementById("placeBackdrop").classList.contains("open")) closePlaceModal();
+          else if (document.getElementById("detailBackdrop").classList.contains("open")) closeDetail();
+        }
+      });
+
+      // Boot
+      initMap();
+      renderAll();
+      refreshAll();
+    })();
+  </script>
+</body>
+</html>
