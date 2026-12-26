@@ -1,8 +1,9 @@
 # SnowBase — Est. Snow Depth & 10-Day Forecast
 
-A free, zero-subscription, zero-backend static web dashboard that combines:
-- **NOAA/NWS NOHRSC SNODAS (~1 km US model)** for current estimated snow depth + SWE (and live map overlay)
-- **Open-Meteo** (the same source HuntGrid Snow's `Today` page uses) for current snow depth, past 24 h new snow, **10-day forecasts**, freezing-level / rain-risk analysis, and multi-model comparison (`Best Match`, `GFS`, `ECMWF IFS`, `ICON`, `GEM`).
+A free, zero-subscription, zero-backend static web dashboard using only sanctioned, free, zero-API-key public endpoints:
+- **NOAA/NWS NOHRSC SNODAS (~1 km US public domain)** for current estimated snow depth + SWE (and live map overlay)
+- **Open-Meteo (free non-commercial API, CC BY 4.0)** — the same source HuntGrid Snow's `Today` page uses — for current snow depth, past 24 h new snow, **10-day forecasts**, freezing-level / rain-risk analysis, and multi-model comparison (`Best Match`, `GFS`, `ECMWF IFS`, `ICON`, `GEM`)
+- **OpenFreeMap** (free open dark vector tiles, no API key) & **USGS National Map (`USGSTopo`)** (US public domain topographic tiles) for the interactive map.
 
 No API keys, no accounts, and no build step required.
 

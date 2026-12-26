@@ -12,6 +12,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="">
   <style>
     :root {
       --bg: #0c141b;
@@ -928,7 +929,8 @@
     <!-- Footer -->
     <footer class="footer">
       <div>
-        Data: <a href="https://www.nohrsc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NOHRSC SNODAS</a> (~1 km US daily) &amp; <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (same source HuntGrid's Today page uses).
+        Data: <a href="https://www.nohrsc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NOHRSC SNODAS</a> (US public domain) &amp; <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (free non-commercial API).
+        Maps: <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> &amp; <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS National Map</a> (free, no API key).
         Modeled snow depths can differ from local wind-scoured or drifted slopes.
       </div>
       <div class="controls">
@@ -1001,6 +1003,8 @@
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
+  <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" crossorigin=""></script>
   <script>
     (() => {
       "use strict";
@@ -1936,13 +1940,23 @@
         const map = L.map("map", { scrollWheelZoom: false }).setView([42.68, -77.55], 7);
         state.map = map;
 
-        state.baseLayers.dark = L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
-          attribution: "&copy; OpenStreetMap &copy; CARTO",
-          maxZoom: 18
-        }).addTo(map);
+        const makeDarkLayer = () => (typeof L.maplibreGL === "function"
+          ? L.maplibreGL({
+              style: "https://tiles.openfreemap.org/styles/dark",
+              interactive: false,
+              pane: "tilePane",
+              attribution: '<a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">&copy; OpenStreetMap contributors</a>'
+            })
+          : L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
+              attribution: 'Tiles courtesy of the <a href="https://usgs.gov/" target="_blank" rel="noopener">U.S. Geological Survey</a>',
+              maxZoom: 16
+            }));
 
-        state.baseLayers.topo = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
-          attribution: "&copy; OpenStreetMap, SRTM | OpenTopoMap",
+        state.makeDarkLayer = makeDarkLayer;
+        state.baseLayers.dark = makeDarkLayer().addTo(map);
+
+        state.baseLayers.topo = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
+          attribution: 'Tiles courtesy of the <a href="https://usgs.gov/" target="_blank" rel="noopener">U.S. Geological Survey</a>',
           maxZoom: 16
         });
 
@@ -2087,15 +2101,16 @@
 
       document.getElementById("baseDark").addEventListener("click", () => {
         if (!state.map) return;
-        state.map.removeLayer(state.baseLayers.topo);
-        state.baseLayers.dark.addTo(state.map);
+        if (state.baseLayers.topo && state.map.hasLayer(state.baseLayers.topo)) state.map.removeLayer(state.baseLayers.topo);
+        if (state.baseLayers.dark && state.map.hasLayer(state.baseLayers.dark)) return;
+        state.baseLayers.dark = state.makeDarkLayer().addTo(state.map);
         document.getElementById("baseDark").classList.add("active");
         document.getElementById("baseTopo").classList.remove("active");
       });
       document.getElementById("baseTopo").addEventListener("click", () => {
         if (!state.map) return;
-        state.map.removeLayer(state.baseLayers.dark);
-        state.baseLayers.topo.addTo(state.map);
+        if (state.baseLayers.dark && state.map.hasLayer(state.baseLayers.dark)) state.map.removeLayer(state.baseLayers.dark);
+        if (!state.map.hasLayer(state.baseLayers.topo)) state.baseLayers.topo.addTo(state.map);
         document.getElementById("baseTopo").classList.add("active");
         document.getElementById("baseDark").classList.remove("active");
       });
