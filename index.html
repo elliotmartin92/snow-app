@@ -754,6 +754,7 @@
 
     /* Leaflet dark tweak */
     .leaflet-container { background: #0c141b; font-family: "Inter", sans-serif; }
+    .dark-raster-tiles { filter: invert(0.92) hue-rotate(180deg) brightness(0.82) contrast(0.92) saturate(0.7); }
     .leaflet-popup-content-wrapper {
       background: var(--surface);
       color: var(--text);
@@ -1259,9 +1260,19 @@
           return n;
         };
 
+        async function fetchWithTimeout(url, ms = 8000) {
+          const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+          try {
+            return await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
+        }
+
         const [dRes, sweRes] = await Promise.all([
-          fetch(makeUrl(0)),
-          fetch(makeUrl(4)).catch(() => null)
+          fetchWithTimeout(makeUrl(0), 8000),
+          fetchWithTimeout(makeUrl(4), 8000).catch(() => null)
         ]);
         if (!dRes.ok) throw new Error(`NOAA SNODAS HTTP ${dRes.status}`);
         const dJson = await dRes.json();
@@ -1441,25 +1452,44 @@
 
         try {
           const omBatch = await fetchOpenMeteoBatch(state.places, state.prefs.model);
-          const snodasPromises = state.places.map(p =>
-            fetchSnodasPoint(p.lat, p.lon).catch(err => {
-              state.snodasError = true;
-              console.warn("SNODAS failed for", p.name, err);
-              return { depthM: null, sweMm: null, validTime: null, error: true };
-            })
-          );
-          const snodasResults = await Promise.all(snodasPromises);
-
+          // Render Open-Meteo immediately so slow/unreachable NOAA SNODAS never blocks the dashboard
+          const omProcessed = omBatch.map(processOpenMeteo);
           state.places.forEach((p, idx) => {
+            const prevSnodas = state.dataById[p.id]?.snodas || { depthM: null, sweMm: null, validTime: null, loading: true };
             state.dataById[p.id] = {
-              om: processOpenMeteo(omBatch[idx]),
-              snodas: snodasResults[idx],
+              om: omProcessed[idx],
+              snodas: prevSnodas,
               model: state.prefs.model
             };
           });
-
           state.lastUpdated = new Date();
           state.modelCompareCache = {};
+          renderAll();
+          if (state.openDetailId) openDetail(state.openDetailId, true);
+
+          // Now fetch NOAA SNODAS progressively with timeout
+          const snodasResults = await Promise.all(state.places.map(p =>
+            fetchSnodasPoint(p.lat, p.lon)
+              .then(sn => {
+                if (state.dataById[p.id]) {
+                  state.dataById[p.id].snodas = sn;
+                  renderAll();
+                  if (state.openDetailId === p.id) openDetail(p.id, true);
+                }
+                return sn;
+              })
+              .catch(err => {
+                state.snodasError = true;
+                console.warn("SNODAS failed for", p.name, err);
+                const errObj = { depthM: null, sweMm: null, validTime: null, error: true };
+                if (state.dataById[p.id]) {
+                  state.dataById[p.id].snodas = errObj;
+                  renderAll();
+                  if (state.openDetailId === p.id) openDetail(p.id, true);
+                }
+                return errObj;
+              })
+          ));
 
           const firstValid = snodasResults.find(s => s?.validTime)?.validTime;
           if (firstValid) {
@@ -1470,7 +1500,7 @@
             const isFile = location.protocol === "file:";
             setNotice(isFile
               ? "NOAA SNODAS blocks direct browser requests from file:// (Origin: null). Open-Meteo depth & 10-day forecasts work fine here — host this file on GitHub Pages, Cloudflare Pages, or Netlify Drop to also enable live NOAA ~1 km snow depth & map overlay."
-              : "Some NOAA SNODAS requests didn't respond (points outside the continental US or temporary service hiccup). Open-Meteo depth and 10-day forecasts are shown.");
+              : "NOAA SNODAS timed out or didn't respond for one or more spots (temporary service hiccup or outside continental US). Open-Meteo depth and 10-day forecasts are loaded.");
           }
         } catch (err) {
           console.error(err);
@@ -1940,20 +1970,43 @@
         const map = L.map("map", { scrollWheelZoom: false }).setView([42.68, -77.55], 7);
         state.map = map;
 
-        const makeDarkLayer = () => (typeof L.maplibreGL === "function"
-          ? L.maplibreGL({
-              style: "https://tiles.openfreemap.org/styles/dark",
-              interactive: false,
-              pane: "tilePane",
-              attribution: '<a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">&copy; OpenStreetMap contributors</a>'
-            })
-          : L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
-              attribution: 'Tiles courtesy of the <a href="https://usgs.gov/" target="_blank" rel="noopener">U.S. Geological Survey</a>',
-              maxZoom: 16
-            }));
+        const makeDarkFallback = () => L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
+          attribution: 'Tiles courtesy of the <a href="https://usgs.gov/" target="_blank" rel="noopener">U.S. Geological Survey</a>',
+          className: "dark-raster-tiles",
+          maxZoom: 16
+        });
 
-        state.makeDarkLayer = makeDarkLayer;
-        state.baseLayers.dark = makeDarkLayer().addTo(map);
+        const hasWebGL = () => {
+          try {
+            const c = document.createElement("canvas");
+            return !!(window.WebGLRenderingContext && (c.getContext("webgl") || c.getContext("experimental-webgl")));
+          } catch {
+            return false;
+          }
+        };
+
+        const addDarkBase = () => {
+          if (typeof L.maplibreGL === "function" && hasWebGL()) {
+            try {
+              const gl = L.maplibreGL({
+                style: "https://tiles.openfreemap.org/styles/dark",
+                interactive: false,
+                pane: "tilePane",
+                attribution: '<a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">&copy; OpenStreetMap contributors</a>'
+              });
+              gl.addTo(map);
+              return gl;
+            } catch (err) {
+              console.warn("MapLibre dark layer unavailable, falling back to USGS Topo (dark filter):", err);
+            }
+          }
+          const fb = makeDarkFallback();
+          fb.addTo(map);
+          return fb;
+        };
+
+        state.addDarkBase = addDarkBase;
+        state.baseLayers.dark = addDarkBase();
 
         state.baseLayers.topo = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
           attribution: 'Tiles courtesy of the <a href="https://usgs.gov/" target="_blank" rel="noopener">U.S. Geological Survey</a>',
@@ -2103,7 +2156,7 @@
         if (!state.map) return;
         if (state.baseLayers.topo && state.map.hasLayer(state.baseLayers.topo)) state.map.removeLayer(state.baseLayers.topo);
         if (state.baseLayers.dark && state.map.hasLayer(state.baseLayers.dark)) return;
-        state.baseLayers.dark = state.makeDarkLayer().addTo(state.map);
+        state.baseLayers.dark = state.addDarkBase();
         document.getElementById("baseDark").classList.add("active");
         document.getElementById("baseTopo").classList.remove("active");
       });
@@ -2202,10 +2255,14 @@
         }
       });
 
-      // Boot
-      initMap();
+      // Boot — always render & fetch data first so a map error can never block the dashboard
       renderAll();
       refreshAll();
+      try {
+        initMap();
+      } catch (err) {
+        console.warn("Map failed to initialize:", err);
+      }
     })();
   </script>
 </body>
