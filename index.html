@@ -1015,14 +1015,16 @@
       const FORECAST_DAYS = 10;
       const NOAA_BASE = "https://mapservices.weather.noaa.gov/raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer";
 
-      // Default places extracted from the user's HuntGrid Today page + matched NY coordinates
+      // Default places (HuntGrid Today spots + user-added map pins)
       const DEFAULT_PLACES = [
         { id: "blue-hill", name: "Blue Hill", note: "Blue Hill State Forest · Yorkshire, NY", lat: 42.5020, lon: -78.5331 },
         { id: "boutwell", name: "Boutwell", note: "Boutwell Hill State Forest · Cherry Creek, NY", lat: 42.3126, lon: -79.1725 },
         { id: "ellison-park", name: "Ellison Park", note: "Rochester, NY", lat: 43.1498, lon: -77.5247 },
         { id: "front-bristol", name: "Front Bristol", note: "Bristol Mountain area · South Bristol, NY", lat: 42.7453, lon: -77.4043 },
         { id: "high-tor", name: "High Tor", note: "High Tor WMA · Naples, NY", lat: 42.6131, lon: -77.3578 },
-        { id: "lab-hollow", name: "Lab Hollow", note: "Labrador Hollow Unique Area · Tully, NY", lat: 42.7860, lon: -76.0460 }
+        { id: "lab-hollow", name: "Lab Hollow", note: "Labrador Hollow Unique Area · Tully, NY", lat: 42.7860, lon: -76.0460 },
+        { id: "van-neel", name: "Van Neel", note: "", lat: 42.5131, lon: -77.2652 },
+        { id: "italy-hill", name: "Italy Hill", note: "", lat: 42.6132, lon: -77.3125 }
       ];
 
       const MODEL_META = {

@@ -15,6 +15,8 @@ Extracted from HuntGrid Snow's `Today` page (matched to Western / Finger Lakes /
 - **Front Bristol** (`42.7453, -77.4043`) — Bristol Mountain area, South Bristol, NY
 - **High Tor** (`42.6131, -77.3578`) — High Tor WMA, Naples, NY
 - **Lab Hollow** (`42.7860, -76.0460`) — Labrador Hollow Unique Area, Tully, NY
+- **Van Neel** (`42.5131, -77.2652`)
+- **Italy Hill** (`42.6132, -77.3125`)
 
 Saved places persist in your browser's `localStorage`, and you can **Export / Import Pins** as JSON to move them between devices.
 
