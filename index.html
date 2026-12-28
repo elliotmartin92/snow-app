@@ -1515,7 +1515,10 @@
       }
 
       const RESORT_CACHE_KEY = "snowbase_resort_cache_v1";
-      const RESORT_TTL_MS = 15 * 60 * 1000;
+      const RESORT_TTL_MS = 60 * 60 * 1000;              // Normal cache: 60 min (resorts update 1-3x/day)
+      const RESORT_REFRESH_COOLDOWN_MS = 10 * 60 * 1000; // Manual Refresh min interval: 10 min
+      const RESORT_ERR_TTL_MS = 15 * 60 * 1000;          // Error backoff: 15 min
+      const resortInFlight = {};
 
       function readResortCache() {
         try {
@@ -1524,16 +1527,24 @@
         } catch { return {}; }
       }
 
-      function getCachedResort(key) {
+      function getCachedResort(key, { maxAgeMs = RESORT_TTL_MS } = {}) {
         const entry = readResortCache()[key];
         if (!entry || !entry.ts) return null;
-        if (Date.now() - entry.ts > RESORT_TTL_MS) return null;
-        return entry.data;
+        const ttl = entry.error ? RESORT_ERR_TTL_MS : maxAgeMs;
+        if (Date.now() - entry.ts > ttl) return null;
+        if (entry.error) {
+          return entry.data ? { ...entry.data, stale: true } : { error: true, sourceUrl: RESORT_SOURCES[key]?.pageUrl };
+        }
+        return entry.data || null;
       }
 
-      function setCachedResort(key, data) {
+      function setCachedResort(key, data, { isError = false } = {}) {
         const cache = readResortCache();
-        cache[key] = { ts: Date.now(), data };
+        const prev = cache[key];
+        const now = Date.now();
+        // Keep last good report on transient errors so UI stays useful during backoff
+        const storedData = isError ? (prev?.data && !prev.data.error ? prev.data : data) : data;
+        cache[key] = { ts: now, lastAttemptTs: now, error: isError, data: storedData };
         try { localStorage.setItem(RESORT_CACHE_KEY, JSON.stringify(cache)); } catch {}
       }
 
@@ -1681,24 +1692,45 @@
       async function fetchResortReport(reportKey, { force = false } = {}) {
         const src = RESORT_SOURCES[reportKey];
         if (!src) return null;
-        if (!force) {
+
+        const entry = readResortCache()[reportKey];
+        const now = Date.now();
+        if (force) {
+          const lastAttempt = entry?.lastAttemptTs || entry?.ts || 0;
+          if (lastAttempt && now - lastAttempt < RESORT_REFRESH_COOLDOWN_MS) {
+            if (entry?.data) return { ...entry.data, cached: true, stale: Boolean(entry.error) };
+            if (entry?.error) return { error: true, sourceUrl: src.pageUrl };
+          }
+        } else {
           const cached = getCachedResort(reportKey);
           if (cached) return { ...cached, cached: true };
         }
 
-        const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
-        try {
-          const res = await fetch(src.fetchUrl, ctrl ? { signal: ctrl.signal } : undefined);
-          if (!res.ok) throw new Error(`${src.label} report HTTP ${res.status}`);
-          const data = src.kind === "bristol_wp"
-            ? parseBristolReport(await res.json(), src.pageUrl)
-            : parseHolidayValleyReport(await res.text(), src.pageUrl);
-          setCachedResort(reportKey, data);
-          return data;
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
+        if (resortInFlight[reportKey]) return resortInFlight[reportKey];
+
+        const job = (async () => {
+          const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+          try {
+            const res = await fetch(src.fetchUrl, ctrl ? { signal: ctrl.signal } : undefined);
+            if (!res.ok) throw new Error(`${src.label} report HTTP ${res.status}`);
+            const data = src.kind === "bristol_wp"
+              ? parseBristolReport(await res.json(), src.pageUrl)
+              : parseHolidayValleyReport(await res.text(), src.pageUrl);
+            setCachedResort(reportKey, data, { isError: false });
+            return data;
+          } catch (err) {
+            const fallback = { error: true, sourceUrl: src.pageUrl };
+            setCachedResort(reportKey, fallback, { isError: true });
+            throw err;
+          } finally {
+            if (timer) clearTimeout(timer);
+            delete resortInFlight[reportKey];
+          }
+        })();
+
+        resortInFlight[reportKey] = job;
+        return job;
       }
 
       async function fetchModelComparison(place) {
@@ -1868,7 +1900,7 @@
             const reportKey = getReportKey(p);
             const cachedSn = (!forceSnodas) ? getCachedSnodas(p.lat, p.lon) : null;
             const prevSnodas = state.dataById[p.id]?.snodas || cachedSn || { depthM: null, sweMm: null, validTime: null, loading: !skipSnodas };
-            const cachedRp = (!forceSnodas && reportKey) ? getCachedResort(reportKey) : null;
+            const cachedRp = reportKey ? getCachedResort(reportKey) : null;
             const prevResort = reportKey
               ? (state.dataById[p.id]?.resort || cachedRp || { loading: !skipSnodas, sourceUrl: RESORT_SOURCES[reportKey].pageUrl })
               : null;
