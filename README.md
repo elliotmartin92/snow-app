@@ -3,7 +3,8 @@
 A free, zero-subscription, zero-backend static web dashboard using only sanctioned, free, zero-API-key public endpoints:
 - **NOAA/NWS NOHRSC SNODAS (~1 km US public domain)** for current estimated snow depth + SWE (and live map overlay)
 - **Open-Meteo (free non-commercial API, CC BY 4.0)** — the same source HuntGrid Snow's `Today` page uses — for current snow depth, past 24 h new snow, **10-day forecasts**, freezing-level / rain-risk analysis, and multi-model comparison (`Best Match`, `GFS`, `ECMWF IFS`, `ICON`, `GEM`)
-- **OpenFreeMap** (free open dark vector tiles, no API key) & **USGS National Map (`USGSTopo`)** (US public domain topographic tiles) for the interactive map.
+- **OpenFreeMap** (free open dark vector tiles, no API key) & **USGS National Map (`USGSTopo`)** (US public domain topographic tiles) for the interactive map
+- **Official resort snow reports** (CORS-enabled, no API key) for **Bristol Mountain** (WordPress REST API for `/conditions/`) and **Holiday Valley** (`/snow-report/`).
 
 No API keys, no accounts, and no build step required.
 
@@ -17,6 +18,8 @@ Extracted from HuntGrid Snow's `Today` page (matched to Western / Finger Lakes /
 - **Lab Hollow** (`42.7860, -76.0460`) — Labrador Hollow Unique Area, Tully, NY
 - **Van Neel** (`42.5131, -77.2652`)
 - **Italy Hill** (`42.6132, -77.3125`)
+- **Bristol Mountain** (`42.7418, -77.4157`) — Ski Resort, Canandaigua, NY (live official lift/trail/status report; base depth if posted)
+- **Holiday Valley** (`42.2620, -78.6668`) — Ski Resort, Ellicottville, NY (live official reported base depth, past 24h, season total, lifts & trails)
 
 Saved places persist in your browser's `localStorage`, and you can **Export / Import Pins** as JSON to move them between devices.
 

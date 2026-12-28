@@ -371,6 +371,110 @@
       border-color: var(--border);
     }
 
+    .resort-box {
+      background: linear-gradient(135deg, rgba(86, 197, 150, 0.08), rgba(12, 20, 27, 0.92));
+      border: 1px solid rgba(86, 197, 150, 0.28);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      display: grid;
+      gap: 3px;
+    }
+
+    .resort-box.is-closed {
+      background: linear-gradient(135deg, rgba(152, 174, 192, 0.06), rgba(12, 20, 27, 0.92));
+      border-color: var(--border);
+    }
+
+    .resort-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 10.5px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .resort-top > span:first-child {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .resort-mid {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .resort-val {
+      font-family: "Barlow Condensed", sans-serif;
+      font-size: 1.4rem;
+      font-weight: 700;
+      line-height: 1.1;
+      color: var(--snow);
+    }
+
+    .resort-meta {
+      font-size: 11px;
+      color: var(--muted);
+      text-align: right;
+    }
+
+    .resort-note {
+      font-size: 11px;
+      color: var(--dim);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .resort-panel {
+      background: linear-gradient(135deg, rgba(86, 197, 150, 0.08), rgba(12, 20, 27, 0.92));
+      border: 1px solid rgba(86, 197, 150, 0.3);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      display: grid;
+      gap: 10px;
+    }
+
+    .resort-panel.is-closed {
+      background: var(--bg);
+      border-color: var(--border);
+    }
+
+    .resort-panel-stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .resort-panel-stat {
+      background: rgba(12, 20, 27, 0.7);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-sm);
+      padding: 7px 9px;
+    }
+
+    .resort-panel-stat .lbl {
+      font-size: 10px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .resort-panel-stat .val {
+      font-family: "Barlow Condensed", sans-serif;
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--snow);
+      line-height: 1.1;
+      margin-top: 2px;
+    }
+
     .stat-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -786,6 +890,7 @@
       .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .cards { grid-template-columns: 1fr; }
       .model-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .resort-panel-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       #map { height: 320px; }
       .form-row { grid-template-columns: 1fr; }
     }
@@ -867,6 +972,7 @@
           <option value="custom">Sort: Saved Order</option>
           <option value="snodas_desc">Sort: SNODAS Base ↓</option>
           <option value="om_desc">Sort: Open-Meteo Base ↓</option>
+          <option value="reported_desc">Sort: Reported Base ↓</option>
           <option value="snow10_desc">Sort: 10-Day Snow ↓</option>
           <option value="snow48_desc">Sort: Next 48h ↓</option>
           <option value="end_desc">Sort: Day-10 Base ↓</option>
@@ -885,6 +991,7 @@
             <th data-sort="name">Location</th>
             <th data-sort="snodas_desc" class="num">SNODAS Base</th>
             <th data-sort="om_desc" class="num">OM Base</th>
+            <th data-sort="reported_desc" class="num">Reported</th>
             <th data-sort="past24_desc" class="num">Past 24h</th>
             <th data-sort="snow48_desc" class="num">Next 48h</th>
             <th data-sort="snow10_desc" class="num">10-Day Snow</th>
@@ -930,7 +1037,7 @@
     <!-- Footer -->
     <footer class="footer">
       <div>
-        Data: <a href="https://www.nohrsc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NOHRSC SNODAS</a> (US public domain) &amp; <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (free non-commercial API).
+        Data: <a href="https://www.nohrsc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NOHRSC SNODAS</a> (US public domain), <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (free non-commercial API), &amp; official resort reports (<a href="https://www.bristolmountain.com/conditions/" target="_blank" rel="noopener">Bristol Mountain</a>, <a href="https://www.holidayvalley.com/snow-report/" target="_blank" rel="noopener">Holiday Valley</a>).
         Maps: <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> &amp; <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS National Map</a> (free, no API key).
         Modeled snow depths can differ from local wind-scoured or drifted slopes.
       </div>
@@ -1012,10 +1119,27 @@
 
       const STORAGE_KEY = "snowbase_places_v1";
       const PREFS_KEY = "snowbase_prefs_v1";
+      const RESORT_SEED_KEY = "snowbase_seed_resorts_v1";
       const FORECAST_DAYS = 10;
       const NOAA_BASE = "https://mapservices.weather.noaa.gov/raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer";
 
-      // Default places (HuntGrid Today spots + user-added map pins)
+      // Official resort snow report sources (CORS-enabled, zero API key)
+      const RESORT_SOURCES = {
+        bristol: {
+          label: "Bristol Mountain",
+          pageUrl: "https://www.bristolmountain.com/conditions/",
+          fetchUrl: "https://www.bristolmountain.com/wp-json/wp/v2/pages/104",
+          kind: "bristol_wp"
+        },
+        holiday_valley: {
+          label: "Holiday Valley",
+          pageUrl: "https://www.holidayvalley.com/snow-report/",
+          fetchUrl: "https://www.holidayvalley.com/snow-report/",
+          kind: "holiday_valley_html"
+        }
+      };
+
+      // Default places (HuntGrid Today spots + resorts + user-added map pins)
       const DEFAULT_PLACES = [
         { id: "blue-hill", name: "Blue Hill", note: "Blue Hill State Forest · Yorkshire, NY", lat: 42.5020, lon: -78.5331 },
         { id: "boutwell", name: "Boutwell", note: "Boutwell Hill State Forest · Cherry Creek, NY", lat: 42.3126, lon: -79.1725 },
@@ -1024,7 +1148,9 @@
         { id: "high-tor", name: "High Tor", note: "High Tor WMA · Naples, NY", lat: 42.6131, lon: -77.3578 },
         { id: "lab-hollow", name: "Lab Hollow", note: "Labrador Hollow Unique Area · Tully, NY", lat: 42.7860, lon: -76.0460 },
         { id: "van-neel", name: "Van Neel", note: "", lat: 42.5131, lon: -77.2652 },
-        { id: "italy-hill", name: "Italy Hill", note: "", lat: 42.6132, lon: -77.3125 }
+        { id: "italy-hill", name: "Italy Hill", note: "", lat: 42.6132, lon: -77.3125 },
+        { id: "bristol-mountain", name: "Bristol Mountain", note: "Ski Resort · Canandaigua, NY", lat: 42.7418, lon: -77.4157, reportKey: "bristol" },
+        { id: "holiday-valley", name: "Holiday Valley", note: "Ski Resort · Ellicottville, NY", lat: 42.2620, lon: -78.6668, reportKey: "holiday_valley" }
       ];
 
       const MODEL_META = {
@@ -1083,15 +1209,46 @@
       };
 
       // Storage helpers
+      function getReportKey(place) {
+        if (!place) return null;
+        if (place.reportKey && RESORT_SOURCES[place.reportKey]) return place.reportKey;
+        const match = DEFAULT_PLACES.find(d => d.id === place.id && d.reportKey);
+        return match ? match.reportKey : null;
+      }
+
       function loadPlaces() {
+        let places = null;
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
           if (raw) {
             const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+            if (Array.isArray(parsed) && parsed.length > 0) places = parsed;
           }
         } catch {}
-        return DEFAULT_PLACES.map(p => ({ ...p }));
+
+        if (!places) {
+          places = DEFAULT_PLACES.map(p => ({ ...p }));
+          try { localStorage.setItem(RESORT_SEED_KEY, "1"); } catch {}
+          return places;
+        }
+
+        // One-time append of Bristol Mountain & Holiday Valley for existing saved lists
+        let seeded = false;
+        try { seeded = localStorage.getItem(RESORT_SEED_KEY) === "1"; } catch {}
+        if (!seeded) {
+          let changed = false;
+          DEFAULT_PLACES.filter(d => d.reportKey).forEach(resort => {
+            if (!places.some(p => p.id === resort.id)) {
+              places.push({ ...resort });
+              changed = true;
+            }
+          });
+          try {
+            localStorage.setItem(RESORT_SEED_KEY, "1");
+            if (changed) localStorage.setItem(STORAGE_KEY, JSON.stringify(places));
+          } catch {}
+        }
+        return places;
       }
 
       function savePlaces() {
@@ -1142,6 +1299,23 @@
       function snowNumFromCm(cm) {
         if (cm == null || !Number.isFinite(cm)) return 0;
         return isImp() ? cm * 0.393700787 : cm;
+      }
+
+      function depthFromIn(inches, digits = 0) {
+        if (inches == null || !Number.isFinite(inches)) return "—";
+        if (isImp()) return `${digits === 0 ? Math.round(inches) : inches.toFixed(digits)} in`;
+        return `${Math.round(inches * 2.54)} cm`;
+      }
+
+      function depthRangeFromIn(minIn, maxIn) {
+        const hasMin = Number.isFinite(minIn);
+        const hasMax = Number.isFinite(maxIn);
+        if (!hasMin && !hasMax) return null;
+        if (hasMin && hasMax && minIn !== maxIn) {
+          if (isImp()) return `${Math.round(minIn)}–${Math.round(maxIn)} in`;
+          return `${Math.round(minIn * 2.54)}–${Math.round(maxIn * 2.54)} cm`;
+        }
+        return depthFromIn(hasMax ? maxIn : minIn, 0);
       }
 
       function depthUnit() { return isImp() ? "in" : "cm"; }
@@ -1340,6 +1514,193 @@
         return data;
       }
 
+      const RESORT_CACHE_KEY = "snowbase_resort_cache_v1";
+      const RESORT_TTL_MS = 15 * 60 * 1000;
+
+      function readResortCache() {
+        try {
+          const raw = localStorage.getItem(RESORT_CACHE_KEY);
+          return raw ? JSON.parse(raw) : {};
+        } catch { return {}; }
+      }
+
+      function getCachedResort(key) {
+        const entry = readResortCache()[key];
+        if (!entry || !entry.ts) return null;
+        if (Date.now() - entry.ts > RESORT_TTL_MS) return null;
+        return entry.data;
+      }
+
+      function setCachedResort(key, data) {
+        const cache = readResortCache();
+        cache[key] = { ts: Date.now(), data };
+        try { localStorage.setItem(RESORT_CACHE_KEY, JSON.stringify(cache)); } catch {}
+      }
+
+      function parseInchesRange(raw) {
+        if (!raw) return { minIn: null, maxIn: null };
+        const nums = String(raw).match(/\d+(?:\.\d+)?/g);
+        if (!nums || !nums.length) return { minIn: null, maxIn: null };
+        const a = parseFloat(nums[0]);
+        const b = nums.length > 1 ? parseFloat(nums[1]) : a;
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return { minIn: null, maxIn: null };
+        return { minIn: Math.min(a, b), maxIn: Math.max(a, b) };
+      }
+
+      function cleanText(str) {
+        return String(str || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+      }
+
+      function parseHolidayValleyReport(html, sourceUrl) {
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        const findBigNumber = (labelRe) => {
+          const headings = [...doc.querySelectorAll("h3.box-label, h3")];
+          const h = headings.find(el => labelRe.test(cleanText(el.textContent)));
+          const valEl = h?.parentElement?.querySelector(".big-number");
+          return valEl ? cleanText(valEl.textContent) : null;
+        };
+
+        const rawBase = findBigNumber(/base\s*depth/i) || cleanText(doc.querySelector(".conditions-widget .snow-value")?.textContent);
+        const raw24 = findBigNumber(/past\s*24\s*hrs?/i);
+        const rawSeason = findBigNumber(/season\s*total/i);
+
+        const base = parseInchesRange(rawBase);
+        const past24 = parseInchesRange(raw24);
+        const season = parseInchesRange(rawSeason);
+
+        const numVar = (name) => {
+          const m = html.match(new RegExp(`var\\s+${name}\\s*=\\s*(\\d+)`));
+          return m ? parseInt(m[1], 10) : null;
+        };
+        const liftsOpen = numVar("liftsValue") ?? numVar("liftsValueWidget");
+        const liftsTotal = numVar("totalValueLift") ?? numVar("totalValueLiftWidget");
+        const trailsOpen = numVar("trailsValue") ?? numVar("trailsValueWidget");
+        const trailsTotal = numVar("totalTrail") ?? numVar("totalTrailWidget");
+
+        const noteEl = doc.querySelector(".comments .comment-text p");
+        const note = noteEl ? cleanText(noteEl.textContent) : "";
+        const isOpen = (liftsOpen != null && liftsOpen > 0) || (trailsOpen != null && trailsOpen > 0) || (base.maxIn != null && base.maxIn > 0);
+
+        return {
+          source: "Holiday Valley",
+          sourceUrl,
+          isOpen,
+          statusText: isOpen ? "Open" : "Closed / Pre-season",
+          baseMinIn: base.minIn,
+          baseMaxIn: base.maxIn,
+          past24In: past24.maxIn,
+          seasonIn: season.maxIn,
+          liftsOpen,
+          liftsTotal,
+          trailsOpen,
+          trailsTotal,
+          updated: null,
+          note
+        };
+      }
+
+      function parseBristolReport(json, sourceUrl) {
+        const html = json?.content?.rendered || "";
+        const doc = new DOMParser().parseFromString(html, "text/html");
+        doc.querySelectorAll("style, script").forEach(el => el.remove());
+
+        let liftsOpen = 0, liftsTotal = 0;
+        let trailsOpen = 0, trailsTotal = 0;
+        let sawLiftTable = false, sawTrailTable = false;
+
+        doc.querySelectorAll("table").forEach(table => {
+          const headerRow = table.querySelector("tr");
+          if (!headerRow) return;
+          const headers = [...headerRow.querySelectorAll("th, td")].map(c => cleanText(c.textContent).toLowerCase());
+          const dataRows = [...table.querySelectorAll("tr")].slice(1);
+          if (headers[0] === "lift" && headers.includes("status")) {
+            sawLiftTable = true;
+            dataRows.forEach(r => {
+              const cells = r.querySelectorAll("td");
+              if (cells.length < 2) return;
+              liftsTotal++;
+              if (/^open/i.test(cleanText(cells[1].textContent))) liftsOpen++;
+            });
+          } else if (headers[0] === "trail" && headers.includes("status") && headers.some(h => h.includes("surface"))) {
+            // Exclude Nordic loop table (comments contain "km loop")
+            const isNordic = dataRows.some(r => /km\s*loop/i.test(cleanText(r.textContent)));
+            if (isNordic) return;
+            sawTrailTable = true;
+            dataRows.forEach(r => {
+              const cells = r.querySelectorAll("td");
+              if (cells.length < 2) return;
+              trailsTotal++;
+              if (/^open/i.test(cleanText(cells[1].textContent))) trailsOpen++;
+            });
+          }
+        });
+
+        const updatedEl = doc.querySelector(".last-modified-timestamp");
+        const updated = updatedEl ? cleanText(updatedEl.textContent) : (json?.modified_gmt ? `${json.modified_gmt.replace("T", " ").slice(0, 16)} UTC` : null);
+
+        // Extract surface conditions note
+        const fullText = cleanText(doc.body?.textContent);
+        let note = "";
+        const scHead = [...doc.querySelectorAll("h2, h3, h4")].find(h => /surface\s*conditions/i.test(cleanText(h.textContent)));
+        if (scHead) {
+          const sections = [...doc.querySelectorAll(".avia_textblock")];
+          const idx = sections.findIndex(s => s.contains(scHead));
+          if (idx >= 0 && sections[idx + 1]) {
+            const clone = sections[idx + 1].cloneNode(true);
+            clone.querySelectorAll("a, strong").forEach(el => {
+              if (/season\s*pass/i.test(el.textContent)) el.remove();
+            });
+            note = cleanText(clone.textContent).replace(/Last Updated:.*$/i, "").replace(/Get your\s+[\d\s–-]*!/gi, "").trim();
+          }
+        }
+
+        // Defensively extract numeric base depth if Bristol adds one during the season
+        // Require either "base depth" wording or an explicit inch unit to avoid false matches (e.g. years)
+        const baseMatch = (note + " " + fullText).match(/\b(?:base\s*depth\s*[:\-]?\s*(\d+(?:\.\d+)?)(?:\s*(?:"|″|in\.?|inches))?(?:\s*(?:[-–]|to)\s*(\d+(?:\.\d+)?)(?:\s*(?:"|″|in\.?|inches))?)?|base\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(?:"|″|in\.?|inches)(?:\s*(?:[-–]|to)\s*(\d+(?:\.\d+)?)\s*(?:"|″|in\.?|inches)?)?)/i);
+        const base = baseMatch ? parseInchesRange(baseMatch[0]) : { minIn: null, maxIn: null };
+        const isOpen = (sawLiftTable && liftsOpen > 0) || (sawTrailTable && trailsOpen > 0);
+
+        return {
+          source: "Bristol Mountain",
+          sourceUrl,
+          isOpen,
+          statusText: isOpen ? "Open" : "Closed / Pre-season",
+          baseMinIn: base.minIn,
+          baseMaxIn: base.maxIn,
+          past24In: null,
+          seasonIn: null,
+          liftsOpen: sawLiftTable ? liftsOpen : null,
+          liftsTotal: sawLiftTable ? liftsTotal : null,
+          trailsOpen: sawTrailTable ? trailsOpen : null,
+          trailsTotal: sawTrailTable ? trailsTotal : null,
+          updated,
+          note
+        };
+      }
+
+      async function fetchResortReport(reportKey, { force = false } = {}) {
+        const src = RESORT_SOURCES[reportKey];
+        if (!src) return null;
+        if (!force) {
+          const cached = getCachedResort(reportKey);
+          if (cached) return { ...cached, cached: true };
+        }
+
+        const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
+        try {
+          const res = await fetch(src.fetchUrl, ctrl ? { signal: ctrl.signal } : undefined);
+          if (!res.ok) throw new Error(`${src.label} report HTTP ${res.status}`);
+          const data = src.kind === "bristol_wp"
+            ? parseBristolReport(await res.json(), src.pageUrl)
+            : parseHolidayValleyReport(await res.text(), src.pageUrl);
+          setCachedResort(reportKey, data);
+          return data;
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      }
+
       async function fetchModelComparison(place) {
         const key = `${place.lat.toFixed(4)},${place.lon.toFixed(4)}`;
         const cached = state.modelCompareCache[key];
@@ -1504,11 +1865,17 @@
           // Render Open-Meteo immediately (+ any cached SNODAS) so NOAA never blocks the dashboard
           const omProcessed = omBatch.map(processOpenMeteo);
           state.places.forEach((p, idx) => {
+            const reportKey = getReportKey(p);
             const cachedSn = (!forceSnodas) ? getCachedSnodas(p.lat, p.lon) : null;
             const prevSnodas = state.dataById[p.id]?.snodas || cachedSn || { depthM: null, sweMm: null, validTime: null, loading: !skipSnodas };
+            const cachedRp = (!forceSnodas && reportKey) ? getCachedResort(reportKey) : null;
+            const prevResort = reportKey
+              ? (state.dataById[p.id]?.resort || cachedRp || { loading: !skipSnodas, sourceUrl: RESORT_SOURCES[reportKey].pageUrl })
+              : null;
             state.dataById[p.id] = {
               om: omProcessed[idx],
               snodas: prevSnodas,
+              resort: prevResort,
               model: state.prefs.model
             };
           });
@@ -1518,6 +1885,29 @@
           if (state.openDetailId) openDetail(state.openDetailId, true);
 
           if (!skipSnodas) {
+            // Fetch official resort snow reports in parallel (non-blocking)
+            const resortJobs = state.places
+              .map(p => ({ p, reportKey: getReportKey(p) }))
+              .filter(x => x.reportKey)
+              .map(async ({ p, reportKey }) => {
+                try {
+                  const rp = await fetchResortReport(reportKey, { force: forceSnodas });
+                  if (state.dataById[p.id]) {
+                    state.dataById[p.id].resort = rp;
+                    renderAll();
+                    if (state.openDetailId === p.id) openDetail(p.id, true);
+                  }
+                } catch (err) {
+                  console.warn("Resort report failed for", p.name, err);
+                  const fallback = getCachedResort(reportKey) || { error: true, sourceUrl: RESORT_SOURCES[reportKey].pageUrl };
+                  if (state.dataById[p.id]) {
+                    state.dataById[p.id].resort = fallback;
+                    renderAll();
+                    if (state.openDetailId === p.id) openDetail(p.id, true);
+                  }
+                }
+              });
+
             // Fetch NOAA SNODAS with concurrency cap of 3 (1 combined Depth+SWE call/spot, 1 retry, 60-min cache)
             const snodasResults = new Array(state.places.length);
             let cursor = 0;
@@ -1546,7 +1936,10 @@
                 }
               }
             };
-            await Promise.all(Array.from({ length: Math.min(3, state.places.length) }, worker));
+            await Promise.all([
+              ...resortJobs,
+              ...Array.from({ length: Math.min(3, state.places.length) }, worker)
+            ]);
 
             const firstValid = snodasResults.find(s => s?.validTime)?.validTime;
             if (firstValid) {
@@ -1594,6 +1987,7 @@
           switch (key) {
             case "snodas_desc": return d.snodas?.depthM ?? -1;
             case "om_desc": return d.om?.current?.snowDepthM ?? -1;
+            case "reported_desc": return d.resort?.baseMaxIn ?? (d.resort?.baseMinIn ?? -1);
             case "past24_desc": return d.om?.past24Cm ?? -1;
             case "snow48_desc": return d.om?.snow48Cm ?? -1;
             case "snow10_desc": return d.om?.totalSnow10Cm ?? -1;
@@ -1678,6 +2072,7 @@
           }
           const om = d.om;
           const sn = d.snodas;
+          const rp = d.resort;
           const [, curIcon] = wmoInfo(om.current.code);
           const today = om.days[0];
           const badge = om.snow48Cm >= 5.0
@@ -1687,6 +2082,37 @@
               : om.rainRiskDays > 0
                 ? `<span class="pill pill-warn">${om.rainRiskDays} rain risk</span>`
                 : `<span class="pill pill-muted">${esc(tempFromC(om.current.tempC))} ${curIcon}</span>`;
+
+          let resortHtml = "";
+          if (rp) {
+            const baseTxt = depthRangeFromIn(rp.baseMinIn, rp.baseMaxIn);
+            const ltParts = [];
+            if (rp.liftsOpen != null && rp.liftsTotal != null) ltParts.push(`${rp.liftsOpen}/${rp.liftsTotal} lifts`);
+            if (rp.trailsOpen != null && rp.trailsTotal != null) ltParts.push(`${rp.trailsOpen}/${rp.trailsTotal} trails`);
+            const subParts = [];
+            if (rp.past24In != null) subParts.push(`24h: ${depthFromIn(rp.past24In, 0)}`);
+            if (rp.seasonIn != null) subParts.push(`Season: ${depthFromIn(rp.seasonIn, 0)}`);
+            if (rp.updated) subParts.push(`Upd. ${rp.updated}`);
+            const closedCls = rp.isOpen ? "" : " is-closed";
+            const dotColor = rp.isOpen ? "var(--good)" : "var(--dim)";
+            const rightTop = rp.loading ? "Loading…" : rp.error ? "Unavailable" : (rp.statusText || "Official");
+            const mainVal = rp.loading ? "…" : rp.error ? "—" : (baseTxt || (rp.isOpen ? "Not posted" : "Pre-season"));
+            const noteLine = (!rp.loading && !rp.error && !baseTxt && rp.note)
+              ? `<div class="resort-note">${esc(rp.note)}</div>`
+              : (subParts.length ? `<div class="resort-note">${esc(subParts.join(" · "))}</div>` : "");
+            resortHtml = `
+            <div class="resort-box${closedCls}">
+              <div class="resort-top">
+                <span><i class="dot" style="background:${dotColor}"></i>Reported Base (Official)</span>
+                <span>${esc(rightTop)}</span>
+              </div>
+              <div class="resort-mid">
+                <span class="resort-val">${esc(mainVal)}</span>
+                <span class="resort-meta">${esc(ltParts.join(" · "))}</span>
+              </div>
+              ${noteLine}
+            </div>`;
+          }
 
           return `<article class="card" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Open 10-day forecast for ${esc(p.name)}">
             <div class="card-head">
@@ -1709,6 +2135,7 @@
                 <div class="sub">24h new: ${esc(snowFromCm(om.past24Cm))}</div>
               </div>
             </div>
+            ${resortHtml}
 
             <div class="spark-wrap">
               <div class="spark-head">
@@ -1727,9 +2154,18 @@
 
         tbody.innerHTML = sorted.map(p => {
           const d = state.dataById[p.id];
-          if (!d) return `<tr><td><strong>${esc(p.name)}</strong></td><td colspan="9" class="meta-line">Loading…</td></tr>`;
+          if (!d) return `<tr><td><strong>${esc(p.name)}</strong></td><td colspan="10" class="meta-line">Loading…</td></tr>`;
           const om = d.om;
           const sn = d.snodas;
+          const rp = d.resort;
+          const rpBase = rp ? depthRangeFromIn(rp.baseMinIn, rp.baseMaxIn) : null;
+          const rpCell = !rp
+            ? `<span class="meta-line">—</span>`
+            : rp.loading
+              ? `<span class="meta-line">…</span>`
+              : rpBase
+                ? `<strong style="color:var(--good);">${esc(rpBase)}</strong>`
+                : `<span class="meta-line">${rp.error ? "N/A" : (rp.isOpen ? "—" : "Closed")}</span>`;
           const peakText = om.peakDay && om.peakDay.snowfallCm > 0.1
             ? `${fmtDayShort(om.peakDay.date)} (${snowFromCm(om.peakDay.snowfallCm)})`
             : "—";
@@ -1737,6 +2173,7 @@
             <td><strong>${esc(p.name)}</strong><div class="meta-line">${esc(elevFromM(om.elevM))}</div></td>
             <td class="num"><strong>${esc(depthFromM(sn?.depthM))}</strong></td>
             <td class="num">${esc(depthFromM(om.current.snowDepthM))}</td>
+            <td class="num">${rpCell}</td>
             <td class="num">${esc(snowFromCm(om.past24Cm))}</td>
             <td class="num">${esc(snowFromCm(om.snow48Cm))}</td>
             <td class="num" style="color:var(--accent); font-weight:600;">${esc(snowFromCm(om.totalSnow10Cm))}</td>
@@ -1880,6 +2317,7 @@
         state.openDetailId = id;
         const om = d.om;
         const sn = d.snodas;
+        const rp = d.resort;
         const backdrop = document.getElementById("detailBackdrop");
         const body = document.getElementById("detailBody");
 
@@ -1907,8 +2345,39 @@
         const gmapsUrl = `https://www.google.com/maps?q=${place.lat.toFixed(5)},${place.lon.toFixed(5)}`;
         const nohrscUrl = `https://www.nohrsc.noaa.gov/interactive/html/map.html?var=ssm_depth&point=${place.lat.toFixed(4)},${place.lon.toFixed(4)}`;
 
+        let resortDetailHtml = "";
+        let resortLinkHtml = "";
+        if (rp) {
+          const baseTxt = depthRangeFromIn(rp.baseMinIn, rp.baseMaxIn) || (rp.isOpen ? "Not posted" : "Pre-season");
+          const liftsTxt = rp.liftsOpen != null && rp.liftsTotal != null ? `${rp.liftsOpen} / ${rp.liftsTotal}` : "—";
+          const trailsTxt = rp.trailsOpen != null && rp.trailsTotal != null ? `${rp.trailsOpen} / ${rp.trailsTotal}` : "—";
+          const snowTxt = rp.past24In != null ? depthFromIn(rp.past24In, 0) : (rp.seasonIn != null ? depthFromIn(rp.seasonIn, 0) : "—");
+          const snowLbl = rp.past24In != null ? "Past 24h" : "Season Total";
+          const closedCls = rp.isOpen ? "" : " is-closed";
+          const badgeCls = rp.isOpen ? "pill-fresh" : "pill-muted";
+          resortDetailHtml = `
+            <div class="resort-panel${closedCls}">
+              <div class="chart-title" style="margin-bottom:0;">
+                <h3>Official Resort Snow Report</h3>
+                <span class="pill ${badgeCls}">${esc(rp.loading ? "Loading…" : rp.error ? "Unavailable" : (rp.statusText || "Official"))}</span>
+              </div>
+              <div class="resort-panel-stats">
+                <div class="resort-panel-stat"><div class="lbl">Reported Base</div><div class="val">${esc(rp.loading ? "…" : rp.error ? "—" : baseTxt)}</div></div>
+                <div class="resort-panel-stat"><div class="lbl">Lifts Open</div><div class="val">${esc(liftsTxt)}</div></div>
+                <div class="resort-panel-stat"><div class="lbl">Trails Open</div><div class="val">${esc(trailsTxt)}</div></div>
+                <div class="resort-panel-stat"><div class="lbl">${esc(snowLbl)}</div><div class="val">${esc(snowTxt)}</div></div>
+              </div>
+              ${rp.note ? `<div class="meta-line" style="color:var(--text);">${esc(rp.note)}</div>` : ""}
+              ${(rp.updated || rp.seasonIn != null) ? `<div class="meta-line">${esc([rp.seasonIn != null && rp.past24In != null ? `Season total: ${depthFromIn(rp.seasonIn, 0)}` : "", rp.updated ? `Last updated: ${rp.updated}` : ""].filter(Boolean).join(" · "))}</div>` : ""}
+            </div>`;
+          if (rp.sourceUrl) {
+            resortLinkHtml = `<a class="btn btn-sm" href="${esc(rp.sourceUrl)}" target="_blank" rel="noopener">Official Snow Report ↗</a>`;
+          }
+        }
+
         const scrollY = preserveScroll ? backdrop.scrollTop : 0;
         body.innerHTML = `
+          ${resortDetailHtml}
           <div class="model-grid" id="modelCompareGrid">
             <div class="model-chip">
               <div class="mname"><span class="dot" style="background:var(--snodas)"></span>SNODAS (~1 km)</div>
@@ -1964,6 +2433,7 @@
           </div>
 
           <div class="links-row">
+            ${resortLinkHtml}
             <a class="btn btn-sm" href="${spotWxUrl}" target="_blank" rel="noopener">Open in SpotWx ↗</a>
             <a class="btn btn-sm" href="${nohrscUrl}" target="_blank" rel="noopener">NOAA NOHRSC Map ↗</a>
             <a class="btn btn-sm" href="${gmapsUrl}" target="_blank" rel="noopener">Google Maps ↗</a>
