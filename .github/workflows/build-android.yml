@@ -45,7 +45,7 @@ jobs:
       - name: Sync web assets into Android project
         run: |
           npm run sync:web
-          npx cap copy android
+          npx cap sync android
 
       - name: Make gradlew executable
         run: chmod +x android/gradlew
