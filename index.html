@@ -321,6 +321,90 @@
       gap: 8px;
     }
 
+    .card-head-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .cam-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--muted);
+      background: rgba(12, 20, 27, 0.72);
+      border: 1px solid var(--border);
+      text-decoration: none;
+      white-space: nowrap;
+      transition: color 0.14s, border-color 0.14s, background 0.14s;
+    }
+
+    .cam-chip:hover {
+      color: var(--snow);
+      border-color: rgba(126, 200, 242, 0.5);
+      background: var(--surface-3);
+    }
+
+    .cam-chip svg { flex-shrink: 0; }
+
+    .cam-panel {
+      background: var(--bg);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      display: grid;
+      gap: 8px;
+    }
+
+    .cam-panel-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .cam-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .cam-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      text-decoration: none;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .cam-btn:hover {
+      background: var(--surface-3);
+      border-color: #365066;
+    }
+
+    .cam-btn .cam-dist {
+      color: var(--dim);
+      font-size: 11px;
+      font-weight: 500;
+    }
+
     .card-title {
       font-family: "Barlow Condensed", sans-serif;
       font-size: 1.45rem;
@@ -1097,6 +1181,10 @@
               <input id="placeLon" class="input" type="number" step="0.0001" min="-180" max="180" required placeholder="-76.0460">
             </div>
           </div>
+          <div class="field">
+            <label for="placeWebcam">Nearby webcam URL (optional)</label>
+            <input id="placeWebcam" class="input" type="url" placeholder="https://www.weatherbug.com/traffic-cam/...">
+          </div>
           <div class="meta-line">Tip: You can also click anywhere on the map to prefill exact coordinates.</div>
           <div class="modal-actions">
             <button type="button" class="btn btn-danger hidden" id="deletePlaceBtn">Delete</button>
@@ -1138,6 +1226,56 @@
           kind: "holiday_valley_html"
         }
       };
+
+      // Default nearby webcam linkouts (verified WeatherBug traffic cams & official resort cams)
+      const DEFAULT_WEBCAMS = {
+        "italy-hill": [
+          { label: "NY-53 Prattsburgh (WeatherBug)", dist: "~3.5 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
+          { label: "Bristol Mountain Cams", dist: "~10 mi", url: "https://www.bristolmountain.com/webcam/" },
+          { label: "NY-14A Milo (WeatherBug)", dist: "~15 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481753" }
+        ],
+        "high-tor": [
+          { label: "NY-53 Prattsburgh (WeatherBug)", dist: "~5 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
+          { label: "Bristol Mountain Cams", dist: "~9.4 mi", url: "https://www.bristolmountain.com/webcam/" }
+        ],
+        "van-neel": [
+          { label: "NY-53 Prattsburgh (WeatherBug)", dist: "~3.8 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
+          { label: "NY-14A Milo (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481753" }
+        ],
+        "front-bristol": [
+          { label: "Bristol Mountain Cams", dist: "~0.6 mi", url: "https://www.bristolmountain.com/webcam/" },
+          { label: "NY-53 Prattsburgh (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" }
+        ],
+        "bristol-mountain": [
+          { label: "Bristol Mountain Cams", dist: "on-site", url: "https://www.bristolmountain.com/webcam/" },
+          { label: "NY-53 Prattsburgh (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" }
+        ],
+        "ellison-park": [
+          { label: "I-590 @ Browncroft (WeatherBug)", dist: "~0.9 mi", url: "https://www.weatherbug.com/traffic-cam/penfield-ny-14526/481635" },
+          { label: "I-590 @ Edgewood (WeatherBug)", dist: "nearby", url: "https://www.weatherbug.com/traffic-cam/penfield-ny-14526/481636" }
+        ],
+        "lab-hollow": [
+          { label: "Labrador Mountain Cams", dist: "~0.4 mi", url: "https://www.skicny.com/labrador/" },
+          { label: "NY-11 @ NY-281/80 Tully (WeatherBug)", dist: "~3.1 mi", url: "https://www.weatherbug.com/traffic-cam/la-fayette-ny-13084/481053" },
+          { label: "I-81 N of Exit 14 Tully (WeatherBug)", dist: "~5 mi", url: "https://www.weatherbug.com/traffic-cam/lafayette-ny-13084/480539" }
+        ],
+        "holiday-valley": [
+          { label: "Holiday Valley Cams", dist: "on-site", url: "https://www.holidayvalley.com/webcams/" },
+          { label: "HoliMont SnowCam", dist: "nearby", url: "https://holimont.com/slope-report/" },
+          { label: "Ellicottville Cams (WeatherBug)", dist: "area hub", url: "https://www.weatherbug.com/traffic-cam/ellicottville-ny-14731" }
+        ],
+        "blue-hill": [
+          { label: "Kissing Bridge Cams", dist: "~9.8 mi", url: "https://www.kissingbridge.com/on-the-slopes/mountain-cams" },
+          { label: "Yorkshire Cams (WeatherBug)", dist: "area hub", url: "https://www.weatherbug.com/traffic-cam/yorkshire-ny-14042" },
+          { label: "Holiday Valley Cams", dist: "~18 mi", url: "https://www.holidayvalley.com/webcams/" }
+        ],
+        "boutwell": [
+          { label: "I-90 @ New Rd (WeatherBug)", dist: "~12 mi", url: "https://www.weatherbug.com/traffic-cam/south-dayton-ny-14138/480408" },
+          { label: "Cherry Creek Cams (WeatherBug)", dist: "area hub", url: "https://www.weatherbug.com/traffic-cam/cherry-creek-ny-14723" }
+        ]
+      };
+
+      const CAM_ICON_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>`;
 
       // Default places (HuntGrid Today spots + resorts + user-added map pins)
       const DEFAULT_PLACES = [
@@ -1214,6 +1352,34 @@
         if (place.reportKey && RESORT_SOURCES[place.reportKey]) return place.reportKey;
         const match = DEFAULT_PLACES.find(d => d.id === place.id && d.reportKey);
         return match ? match.reportKey : null;
+      }
+
+      function safeHttpUrl(raw) {
+        if (!raw || typeof raw !== "string") return null;
+        try {
+          const u = new URL(raw.trim());
+          return (u.protocol === "https:" || u.protocol === "http:") ? u.href : null;
+        } catch {
+          return null;
+        }
+      }
+
+      function getWebcams(place) {
+        if (!place) return [];
+        const list = [];
+        const seen = new Set();
+        const add = (label, url, dist = "") => {
+          const clean = safeHttpUrl(url);
+          if (!clean || seen.has(clean)) return;
+          seen.add(clean);
+          list.push({ label: label || "Webcam", url: clean, dist: dist || "" });
+        };
+        if (place.webcamUrl) add("Custom Webcam", place.webcamUrl, "saved");
+        if (Array.isArray(place.webcams)) {
+          place.webcams.forEach(c => { if (c && c.url) add(c.label, c.url, c.dist); });
+        }
+        (DEFAULT_WEBCAMS[place.id] || []).forEach(c => add(c.label, c.url, c.dist));
+        return list;
       }
 
       function loadPlaces() {
@@ -2146,13 +2312,21 @@
             </div>`;
           }
 
+          const cams = getWebcams(p);
+          const camChipHtml = cams.length
+            ? `<a class="cam-chip" href="${esc(cams[0].url)}" target="_blank" rel="noopener" title="${esc(`${cams[0].label}${cams[0].dist ? ` (${cams[0].dist})` : ""}${cams.length > 1 ? ` · +${cams.length - 1} more in details` : ""}`)}" aria-label="Open nearby webcam for ${esc(p.name)}">${CAM_ICON_SVG}<span>${cams.length > 1 ? `Cams (${cams.length})` : "Cam"} ↗</span></a>`
+            : "";
+
           return `<article class="card" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Open 10-day forecast for ${esc(p.name)}">
             <div class="card-head">
               <div>
                 <div class="card-title">${esc(p.name)}</div>
                 <div class="card-sub">${esc(p.note || `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`)} · ${esc(elevFromM(om.elevM))}</div>
               </div>
-              ${badge}
+              <div class="card-head-right">
+                ${badge}
+                ${camChipHtml}
+              </div>
             </div>
 
             <div class="stat-grid">
@@ -2217,6 +2391,10 @@
         }).join("");
 
         // Attach handlers
+        grid.querySelectorAll(".cam-chip").forEach(link => {
+          link.addEventListener("click", e => e.stopPropagation());
+          link.addEventListener("keydown", e => e.stopPropagation());
+        });
         grid.querySelectorAll(".card").forEach(card => {
           const open = () => openDetail(card.dataset.id);
           card.addEventListener("click", open);
@@ -2407,6 +2585,16 @@
           }
         }
 
+        const cams = getWebcams(place);
+        const camPanelHtml = cams.length
+          ? `<div class="cam-panel">
+              <div class="cam-panel-head">${CAM_ICON_SVG}<span>Nearby Webcams</span></div>
+              <div class="cam-list">
+                ${cams.map(c => `<a class="cam-btn" href="${esc(c.url)}" target="_blank" rel="noopener"><span>${esc(c.label)}</span>${c.dist ? `<span class="cam-dist">${esc(c.dist)}</span>` : ""}<span>↗</span></a>`).join("")}
+              </div>
+            </div>`
+          : "";
+
         const scrollY = preserveScroll ? backdrop.scrollTop : 0;
         body.innerHTML = `
           ${resortDetailHtml}
@@ -2464,11 +2652,14 @@
             </table>
           </div>
 
+          ${camPanelHtml}
+
           <div class="links-row">
             ${resortLinkHtml}
             <a class="btn btn-sm" href="${spotWxUrl}" target="_blank" rel="noopener">Open in SpotWx ↗</a>
             <a class="btn btn-sm" href="${nohrscUrl}" target="_blank" rel="noopener">NOAA NOHRSC Map ↗</a>
             <a class="btn btn-sm" href="${gmapsUrl}" target="_blank" rel="noopener">Google Maps ↗</a>
+            <a class="btn btn-sm" href="https://511ny.org/" target="_blank" rel="noopener">511NY Traffic Cams ↗</a>
             <a class="btn btn-sm" href="https://snow.huntgrid.net/today" target="_blank" rel="noopener">HuntGrid Today ↗</a>
           </div>
         `;
@@ -2515,6 +2706,8 @@
         document.getElementById("placeNote").value = isEdit ? (existing.note || "") : "";
         document.getElementById("placeLat").value = isEdit ? existing.lat.toFixed(4) : (prefillCoords ? prefillCoords.lat.toFixed(4) : "");
         document.getElementById("placeLon").value = isEdit ? existing.lon.toFixed(4) : (prefillCoords ? prefillCoords.lon.toFixed(4) : "");
+        document.getElementById("placeWebcam").setCustomValidity("");
+        document.getElementById("placeWebcam").value = isEdit ? (existing.webcamUrl || "") : "";
         document.getElementById("deletePlaceBtn").classList.toggle("hidden", !isEdit);
         document.getElementById("placeBackdrop").classList.add("open");
         document.getElementById("placeName").focus();
@@ -2739,6 +2932,7 @@
       document.getElementById("cancelPlaceBtn").addEventListener("click", closePlaceModal);
       document.getElementById("placeBackdrop").addEventListener("click", (e) => { if (e.target.id === "placeBackdrop") closePlaceModal(); });
 
+      document.getElementById("placeWebcam").addEventListener("input", (e) => e.target.setCustomValidity(""));
       document.getElementById("placeForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         const id = document.getElementById("placeId").value.trim();
@@ -2746,13 +2940,30 @@
         const note = document.getElementById("placeNote").value.trim();
         const lat = parseFloat(document.getElementById("placeLat").value);
         const lon = parseFloat(document.getElementById("placeLon").value);
+        const rawWebcam = document.getElementById("placeWebcam").value.trim();
+        const webcamInput = document.getElementById("placeWebcam");
+        const webcamUrl = rawWebcam ? safeHttpUrl(rawWebcam) : null;
+        if (rawWebcam && !webcamUrl) {
+          webcamInput.setCustomValidity("Please enter a valid http:// or https:// URL.");
+          webcamInput.reportValidity();
+          return;
+        }
+        webcamInput.setCustomValidity("");
         if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
 
         if (id) {
           const idx = state.places.findIndex(p => p.id === id);
-          if (idx >= 0) state.places[idx] = { id, name, note, lat, lon };
+          if (idx >= 0) {
+            const prev = state.places[idx];
+            const next = { ...prev, id, name, note, lat, lon };
+            if (webcamUrl) next.webcamUrl = webcamUrl;
+            else delete next.webcamUrl;
+            state.places[idx] = next;
+          }
         } else {
-          state.places.push({ id: slugify(name), name, note, lat, lon });
+          const entry = { id: slugify(name), name, note, lat, lon };
+          if (webcamUrl) entry.webcamUrl = webcamUrl;
+          state.places.push(entry);
         }
         savePlaces();
         closePlaceModal();
@@ -2788,7 +2999,13 @@
           const parsed = JSON.parse(await file.text());
           if (!Array.isArray(parsed)) throw new Error("Expected a JSON array of places.");
           const clean = parsed.filter(p => p && typeof p.name === "string" && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)))
-            .map(p => ({ id: p.id || slugify(p.name), name: p.name.trim(), note: p.note || "", lat: Number(p.lat), lon: Number(p.lon) }));
+            .map(p => {
+              const entry = { id: p.id || slugify(p.name), name: p.name.trim(), note: p.note || "", lat: Number(p.lat), lon: Number(p.lon) };
+              if (p.reportKey && RESORT_SOURCES[p.reportKey]) entry.reportKey = p.reportKey;
+              const wc = safeHttpUrl(p.webcamUrl);
+              if (wc) entry.webcamUrl = wc;
+              return entry;
+            });
           if (!clean.length) throw new Error("No valid places found.");
           state.places = clean;
           savePlaces();

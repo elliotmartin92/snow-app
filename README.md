@@ -5,6 +5,7 @@ A free, zero-subscription, zero-backend static web dashboard using only sanction
 - **Open-Meteo (free non-commercial API, CC BY 4.0)** — the same source HuntGrid Snow's `Today` page uses — for current snow depth, past 24 h new snow, **10-day forecasts**, freezing-level / rain-risk analysis, and multi-model comparison (`Best Match`, `GFS`, `ECMWF IFS`, `ICON`, `GEM`)
 - **OpenFreeMap** (free open dark vector tiles, no API key) & **USGS National Map (`USGSTopo`)** (US public domain topographic tiles) for the interactive map
 - **Official resort snow reports** (CORS-enabled, no API key) for **Bristol Mountain** (WordPress REST API for `/conditions/`) and **Holiday Valley** (`/snow-report/`).
+- **Nearby webcam linkouts** to verified WeatherBug traffic cameras, official ski resort webcams (Bristol Mountain, Holiday Valley, HoliMont, Labrador Mountain, Kissing Bridge), and **511NY** — plus an optional custom webcam URL field when adding or editing any pin.
 
 No API keys, no accounts, and no build step required.
 
