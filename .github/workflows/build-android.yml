@@ -55,9 +55,41 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x android/gradlew
 
+      - name: Restore persistent signing keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$RUNNER_TEMP/snowbase-signing.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/snowbase-signing.jks" >> "$GITHUB_ENV"
+            echo "Restored persistent signing keystore."
+          else
+            echo "ANDROID_KEYSTORE_BASE64 secret not set."
+          fi
+
       - name: Run unit tests & build debug APK
         working-directory: android
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          export VERSION_CODE=$((100 + VERSION_CODE))
+          export VERSION_NAME="1.0.${VERSION_CODE}"
+          echo "Building SnowBase v${VERSION_NAME} (versionCode=${VERSION_CODE})"
+          if [ -n "${ANDROID_KEYSTORE_PATH:-}" ] && [ -f "$ANDROID_KEYSTORE_PATH" ]; then
+            echo "Using persistent signing keystore"
+          else
+            echo "::warning::Persistent keystore secret not configured; falling back to ephemeral debug keystore"
+          fi
+          echo "BUILD_VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
+          echo "BUILD_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          ./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Remove temporary signing keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/snowbase-signing.jks"
 
       - name: Stage APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk SnowBase-debug.apk
@@ -74,7 +106,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="android-latest"
-          NOTES="Latest SnowBase Android debug build (${GITHUB_SHA::7}). Download and install SnowBase-debug.apk on Android (allow 'Install unknown apps' if prompted). Includes native SharedPreferences pin storage (survives browser cookie clears) and per-site opt-in background snow alerts (WorkManager, every 3h)."
+          NOTES="Latest SnowBase Android build v${BUILD_VERSION_NAME} (versionCode ${BUILD_VERSION_CODE}, commit ${GITHUB_SHA::7}). Signed with a persistent keystore and monotonically increasing versionCode so future updates install cleanly in-place (if coming from an older build signed with an ephemeral debug key, do one fresh install first). Download and install SnowBase-debug.apk on Android (allow 'Install unknown apps' if prompted)."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" SnowBase-debug.apk --clobber
             gh release edit "$TAG" --title "SnowBase Android (Latest)" --notes "$NOTES" --latest

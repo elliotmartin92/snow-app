@@ -419,4 +419,67 @@ describe("snow-math.js", () => {
       assert.equal(byModel.gem_seamless.currentDepthM, 1.05);
     });
   });
+
+  describe("weightedSnowTemp and computeUpcomingQuality", () => {
+    it("weights temperature by snowfall amount and ignores dry/trace hours", () => {
+      const hours = [
+        { snowfallCm: 0.0, tempC: 5 },
+        { snowfallCm: 0.04, tempC: 4 },
+        { snowfallCm: 0.5, tempC: 0 },
+        { snowfallCm: 4.5, tempC: -10 }
+      ];
+      // Weighted: (0.5*0 + 4.5*-10) / 5.0 = -9.0°C (Fluffy powder, 15:1)
+      const wt = snowMath.weightedSnowTemp(hours);
+      assert.ok(Math.abs(wt - (-9.0)) < 1e-9);
+      const uq = snowMath.computeUpcomingQuality(hours, []);
+      assert.equal(uq.window, "48h");
+      assert.equal(uq.quality.ratio, 15);
+      assert.equal(uq.quality.label, "Fluffy powder");
+    });
+
+    it("falls back to later 10d snowfall days when next 48h is dry, and returns null if no snow", () => {
+      const dryHours = [
+        { snowfallCm: 0, tempC: 3 },
+        { snowfallCm: 0.02, tempC: 2 }
+      ];
+      const daysWithLaterSnow = [
+        { snowfallCm: 0, snowTempC: null },
+        { snowfallCm: 1.0, snowTempC: -1 },
+        { snowfallCm: 9.0, snowTempC: -11 }
+      ];
+      const uqLater = snowMath.computeUpcomingQuality(dryHours, daysWithLaterSnow);
+      assert.equal(uqLater.window, "10d");
+      // Weighted: (1*-1 + 9*-11) / 10 = -10.0°C (Fluffy powder, 15:1)
+      assert.ok(Math.abs(uqLater.tempC - (-10.0)) < 1e-9);
+      assert.equal(uqLater.quality.ratio, 15);
+
+      const uqNone = snowMath.computeUpcomingQuality(dryHours, [{ snowfallCm: 0, snowTempC: null }]);
+      assert.equal(uqNone.quality, null);
+      assert.equal(uqNone.window, null);
+    });
+
+    it("does not fall back to warm current air temp in processOpenMeteo", () => {
+      const dates = ["2026-01-15", "2026-01-16", "2026-01-17", "2026-01-18"];
+      const raw = {
+        elevation: 400,
+        utc_offset_seconds: 0,
+        current: { time: "2026-01-15T12:00", temperature_2m: 4, snow_depth: 0.2, weather_code: 3 },
+        hourly: makeHourlySeries("2026-01-15", 96, (i) => {
+          // Only day 4 (hours 72-75, past the 48h window starting at hour 12) has snow, and it's cold (-13°C)
+          if (i >= 72 && i < 76) return { snowfall: 2.0, tempC: -13, snowDepthM: 0.3 };
+          return { snowfall: 0, tempC: 4, snowDepthM: 0.2 };
+        }),
+        daily: makeDailySeries(dates, (idx) => ({
+          snowfallCm: idx === 3 ? 8 : 0,
+          tMaxC: idx === 3 ? -5 : 5,
+          tMinC: idx === 3 ? -14 : 0
+        }))
+      };
+      const out = snowMath.processOpenMeteo(raw);
+      assert.equal(out.upcomingQualityWindow, "10d");
+      assert.equal(out.upcomingQuality.ratio, 18);
+      assert.equal(out.upcomingQuality.label, "Dry powder");
+      assert.ok(Math.abs(out.upcomingQualityTempC - (-13)) < 1e-9);
+    });
+  });
 });

@@ -219,25 +219,30 @@
     }
   }
 
-  function closeTopmostOverlayFromBack() {
+  function closeTopmostOverlayFromBack({ fromNative = false } = {}) {
+    const popFlag = fromNative ? { fromPop: false } : { fromPop: true };
     if (document.getElementById("placeBackdrop").classList.contains("open")) {
-      closePlaceModal({ fromPop: true });
+      closePlaceModal(popFlag);
       return true;
     }
     if (document.getElementById("alertsBackdrop").classList.contains("open")) {
-      closeAlertsModal({ fromPop: true });
+      closeAlertsModal(popFlag);
       return true;
     }
     if (document.getElementById("detailBackdrop").classList.contains("open")) {
-      closeDetail({ fromPop: true });
+      closeDetail(popFlag);
       return true;
     }
     if (state.mapFullscreen) {
-      setMapFullscreen(false, { fromPop: true });
+      setMapFullscreen(false, popFlag);
       return true;
     }
     return false;
   }
+
+  window.__snowbaseHandleBack = function () {
+    return closeTopmostOverlayFromBack({ fromNative: true });
+  };
 
   window.addEventListener("popstate", () => {
     if (expectedHistoryPops > 0) {
@@ -1184,8 +1189,10 @@
         ? `<span class="pill pill-bad" title="${esc(nwsAlerts[0].headline)}">⚠ ${esc(nwsAlerts[0].event)}${nwsAlerts.length > 1 ? ` +${nwsAlerts.length - 1}` : ""}</span>`
         : "";
 
+      const slrWindowLabel = om.upcomingQualityWindow === "10d" ? "Next snow" : "New snow (48h)";
+      const slrTempNote = Number.isFinite(om.upcomingQualityTempC) ? ` at ${tempFromC(om.upcomingQualityTempC)} avg while snowing` : "";
       const slrChipHtml = (om.upcomingQuality && (om.snow48Cm >= 1.0 || om.totalSnow10Cm >= 3.0))
-        ? `<span class="pill ${om.upcomingQuality.tone === "powder" ? "pill-powder" : om.upcomingQuality.tone === "wet" ? "pill-warn" : "pill-muted"}" title="${esc(`Temp-based snow-to-liquid ratio ~${om.upcomingQuality.ratio}:1 (Open-Meteo default uses ~7:1). Est. SLR-adjusted 48h: ${snowFromCm(om.slrSnow48Cm)}`)}" >~${om.upcomingQuality.ratio}:1 ${esc(om.upcomingQuality.label)}</span>`
+        ? `<span class="pill ${om.upcomingQuality.tone === "powder" ? "pill-powder" : om.upcomingQuality.tone === "wet" ? "pill-warn" : "pill-muted"}" title="${esc(`Forecasted new-snow quality (snowfall-weighted temp${slrTempNote}). Est. ratio ~${om.upcomingQuality.ratio}:1 vs. Open-Meteo ~7:1 default.${om.snow48Cm >= 1.0 ? ` SLR-adjusted 48h: ${snowFromCm(om.slrSnow48Cm)}.` : ""} Distinct from existing SNODAS base density.`)}" >${esc(slrWindowLabel)} ~${om.upcomingQuality.ratio}:1 ${esc(om.upcomingQuality.label)}</span>`
         : "";
 
       let resortHtml = "";

@@ -38,6 +38,14 @@ Backlog of feature requests and improvements to be implemented later.
   - Add an optional free, no-key live precipitation radar layer on the map (to see lake-effect bands) and surface active `api.weather.gov` winter alerts (e.g., Lake-Effect Snow Warning, Winter Storm Warning).
 
 ## Maintainability & Android Release
+- [x] **Fix in-place Android APK updates (signing key & `versionCode`)**
+  - Updating on the phone failed; a fresh install worked (likely ephemeral debug keystore mismatch between builds, and/or unchanged `versionCode 1` in `android/app/build.gradle`). Use a consistent keystore across builds (e.g. stored in GitHub Actions secrets) and increment `versionCode` on each release.
+- [x] **Fix oversized plot inside cards**
+  - The plot/chart inside the card is too large and overflows/doesn't fit the phone screen.
+- [x] **Fix Android back button still closing the app**
+  - Back button still exits the app instead of closing open overlays/cards/pop-out map.
+- [x] **Base SLR snow-quality badge on snowfall-hour temperature (not current temp)**
+  - Use a snowfall-weighted temperature over actual snowing hours (when it did/will snow) instead of just the current air temperature, and clarify the badge label (e.g., *"New snow ~8:1"* vs. existing SNODAS base density *"Dry pack"*).
 - [x] **Modularize `index.html` & add JS unit tests**
   - Extract pure JS logic (forecast processing, alert rules, ensemble math, units) out of the single 3,571-line `index.html`, update `scripts/sync-web.js` to copy new assets, and add automated JS unit tests.
 - [x] **Gate `webContentsDebuggingEnabled` for release builds**

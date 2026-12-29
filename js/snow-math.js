@@ -99,6 +99,53 @@
   }
 
   /**
+   * Compute snowfall-weighted mean temperature (°C) over hours that actually receive snow (>0.05 cm).
+   * Returns null if there are no qualifying snow hours with finite temperature.
+   */
+  function weightedSnowTemp(hours) {
+    if (!Array.isArray(hours) || !hours.length) return null;
+    let weightedSum = 0;
+    let weightTotal = 0;
+    for (const h of hours) {
+      if (!h) continue;
+      const sf = h.snowfallCm;
+      const tp = h.tempC;
+      if (Number.isFinite(sf) && sf > 0.05 && Number.isFinite(tp)) {
+        weightedSum += tp * sf;
+        weightTotal += sf;
+      }
+    }
+    return weightTotal > 0 ? weightedSum / weightTotal : null;
+  }
+
+  /**
+   * Compute representative upcoming snow quality using snowfall-weighted temperatures
+   * during actual snowing hours (never falling back to current dry air temperature).
+   * Prefers next 48h hourly snow; if dry, falls back to 10-day forecast days with snow.
+   */
+  function computeUpcomingQuality(hourly48, days) {
+    const temp48 = weightedSnowTemp(hourly48);
+    if (temp48 != null) {
+      return { quality: estimateSlr(temp48), tempC: temp48, window: "48h" };
+    }
+    let wSum = 0;
+    let wTot = 0;
+    if (Array.isArray(days)) {
+      for (const d of days) {
+        if (d && Number.isFinite(d.snowfallCm) && d.snowfallCm > 0.05 && Number.isFinite(d.snowTempC)) {
+          wSum += d.snowTempC * d.snowfallCm;
+          wTot += d.snowfallCm;
+        }
+      }
+    }
+    if (wTot > 0) {
+      const temp10d = wSum / wTot;
+      return { quality: estimateSlr(temp10d), tempC: temp10d, window: "10d" };
+    }
+    return { quality: null, tempC: null, window: null };
+  }
+
+  /**
    * Compute snowpack bulk density & quality classification from SNODAS depth (m) and SWE (mm).
    * waterPct = (SWE_mm / (depth_m * 1000)) * 100.
    */
@@ -213,7 +260,7 @@
 
       const snowDepths = [];
       const freezeLevels = [];
-      const snowTemps = [];
+      const snowHours = [];
       const allTemps = [];
       for (let h = 0; h < hTimes.length; h++) {
         if (hTimes[h].startsWith(date)) {
@@ -225,7 +272,7 @@
           if (Number.isFinite(fl)) freezeLevels.push(fl);
           if (Number.isFinite(tp)) {
             allTemps.push(tp);
-            if (Number.isFinite(sf) && sf > 0.05) snowTemps.push(tp);
+            if (Number.isFinite(sf) && sf > 0.05) snowHours.push({ snowfallCm: sf, tempC: tp });
           }
         }
       }
@@ -242,8 +289,9 @@
       const tMinC = Number.isFinite(raw.daily?.temperature_2m_min?.[di]) ? raw.daily.temperature_2m_min[di] : null;
       const rainRisk = isRainRiskDay(snowfallCm, precipMm, tMaxC, elevM, avgFreezeM);
 
-      const repTempC = snowTemps.length
-        ? snowTemps.reduce((a, b) => a + b, 0) / snowTemps.length
+      const snowTempC = weightedSnowTemp(snowHours);
+      const repTempC = snowTempC != null
+        ? snowTempC
         : (allTemps.length ? allTemps.reduce((a, b) => a + b, 0) / allTemps.length : (tMaxC != null && tMinC != null ? (tMaxC + tMinC) / 2 : null));
       const slrInfo = adjustedSnowCm(snowfallCm, repTempC);
 
@@ -253,6 +301,7 @@
         tMaxC,
         tMinC,
         snowfallCm,
+        snowTempC,
         slrSnowCm: slrInfo.slrSnowCm,
         slrRatio: slrInfo.ratio,
         snowQuality: slrInfo.label,
@@ -291,11 +340,9 @@
       weather_code: raw.hourly?.weather_code || []
     }, curIdx, 48);
 
-    // Representative upcoming 48h snow quality cue
-    const activeSnowHours = hourly48.filter(h => h.snowfallCm > 0.05 && h.tempC != null);
-    const upcomingQuality = activeSnowHours.length
-      ? estimateSlr(activeSnowHours.reduce((a, b) => a + b.tempC, 0) / activeSnowHours.length)
-      : (Number.isFinite(raw?.current?.temperature_2m) ? estimateSlr(raw.current.temperature_2m) : null);
+    // Representative upcoming snow quality from snowfall-weighted temps (never current dry air temp)
+    const uq = computeUpcomingQuality(hourly48, days);
+    const upcomingQuality = uq.quality;
 
     return {
       elevM,
@@ -314,6 +361,8 @@
       days,
       hourly48,
       upcomingQuality,
+      upcomingQualityTempC: uq.tempC,
+      upcomingQualityWindow: uq.window,
       totalSnow10Cm,
       totalSlrSnow10Cm,
       snow48Cm,
@@ -392,12 +441,16 @@
       const rainRiskVotes = ds.filter(d => d.rainRisk).length;
       const rainRisk = rainRiskVotes >= Math.ceil(ds.length / 2) || isRainRiskDay(sfMed, prMed, tMaxMed, base.elevM, flAvgMed);
 
-      const repTempC = (tMaxMed != null && tMinMed != null) ? (tMaxMed + tMinMed) / 2 : null;
+      const snowTempMed = median(ds.map(d => d.snowTempC));
+      const repTempC = snowTempMed != null
+        ? snowTempMed
+        : ((tMaxMed != null && tMinMed != null) ? (tMaxMed + tMinMed) / 2 : null);
       const slrInfo = estimateSlr(repTempC);
 
       return {
         ...refDay,
         snowfallCm: sfMed,
+        snowTempC: snowTempMed,
         snowfallMinCm: sfMM.min,
         snowfallMaxCm: sfMM.max,
         slrSnowCm: slrMed,
@@ -454,10 +507,8 @@
     const peakDay = days.reduce((best, d) => (!best || d.snowfallCm > best.snowfallCm ? d : best), null);
     const rainRiskDays = days.filter(d => d.rainRisk).length;
 
-    const activeSnowHours = hourly48.filter(h => h.snowfallCm > 0.05 && h.tempC != null);
-    const upcomingQuality = activeSnowHours.length
-      ? estimateSlr(activeSnowHours.reduce((a, b) => a + b.tempC, 0) / activeSnowHours.length)
-      : (Number.isFinite(raw?.current?.temperature_2m) ? estimateSlr(raw.current.temperature_2m) : null);
+    const uq = computeUpcomingQuality(hourly48, days);
+    const upcomingQuality = uq.quality;
 
     return {
       elevM: base.elevM,
@@ -475,6 +526,8 @@
       days,
       hourly48,
       upcomingQuality,
+      upcomingQualityTempC: uq.tempC,
+      upcomingQualityWindow: uq.window,
       totalSnow10Cm,
       totalSnow10MinCm: totalMM.min,
       totalSnow10MaxCm: totalMM.max,
@@ -540,6 +593,8 @@
     median,
     minMax,
     estimateSlr,
+    weightedSnowTemp,
+    computeUpcomingQuality,
     adjustedSnowCm,
     classifySnowpackDensity,
     isRainRiskDay,
