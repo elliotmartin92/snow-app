@@ -482,4 +482,67 @@ describe("snow-math.js", () => {
       assert.ok(Math.abs(out.upcomingQualityTempC - (-13)) < 1e-9);
     });
   });
+
+  describe("filterSnowDepthSeams and resolveProjectedBaseM", () => {
+    it("removes cold model-handoff drop seams like Lab Hollow HRRR->GFS while preserving normal settling", () => {
+      // Mirrors Lab Hollow: 0.34m -> 0.32m gentle settling, then 0.32m -> 0.24m -> 0.15m seam at -6C
+      const hourly = {
+        snow_depth: [0.34, 0.33, 0.32, 0.293, 0.267, 0.24, 0.21, 0.18, 0.15, 0.145],
+        temperature_2m: [-2, -4, -6.3, -6.4, -6.5, -6.6, -5.8, -5.0, -4.1, -3.5],
+        snowfall: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        rain: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+      };
+      const res = snowMath.filterSnowDepthSeams(hourly, 0);
+      assert.equal(res.startDepthM, 0.34);
+      assert.ok(res.seamCount >= 6, `expected seam steps filtered, got ${res.seamCount}`);
+      // Gentle settling kept (-0.02m) and final gentle step kept (-0.005m), cliff removed
+      const endDepth = res.depthsM[res.depthsM.length - 1];
+      assert.ok(endDepth > 0.30, `expected smooth end depth > 0.30m, got ${endDepth}`);
+      assert.ok(Math.abs(endDepth - 0.315) < 1e-6);
+      assert.ok(Math.abs(res.deltasFromStartM[res.deltasFromStartM.length - 1] - (-0.025)) < 1e-6);
+    });
+
+    it("preserves real warm melt and rain-on-snow drops", () => {
+      const warmHourly = {
+        snow_depth: [0.30, 0.26, 0.22],
+        temperature_2m: [4, 5, 6],
+        snowfall: [0, 0, 0],
+        rain: [0, 0, 0]
+      };
+      const warmRes = snowMath.filterSnowDepthSeams(warmHourly, 0);
+      assert.equal(warmRes.seamCount, 0);
+      assert.equal(warmRes.depthsM[2], 0.22);
+
+      const rainHourly = {
+        snow_depth: [0.30, 0.25],
+        temperature_2m: [-1.5, -1.5],
+        snowfall: [0, 0],
+        rain: [0, 2.0]
+      };
+      const rainRes = snowMath.filterSnowDepthSeams(rainHourly, 0);
+      assert.equal(rainRes.seamCount, 0);
+      assert.equal(rainRes.depthsM[1], 0.25);
+    });
+
+    it("filters dry upward spike seams but keeps real snowfall increases", () => {
+      const hourly = {
+        snow_depth: [0.10, 0.15, 0.19],
+        temperature_2m: [-5, -5, -5],
+        snowfall: [0, 0, 3.5],
+        rain: [0, 0, 0]
+      };
+      const res = snowMath.filterSnowDepthSeams(hourly, 0);
+      assert.equal(res.seamCount, 1);
+      // Dry +0.05m jump removed; real +0.04m snow increase kept -> 0.14m
+      assert.ok(Math.abs(res.depthsM[2] - 0.14) < 1e-9);
+    });
+
+    it("anchors projected base at SNODAS, clamps at 0, and falls back when SNODAS is missing", () => {
+      assert.ok(Math.abs(snowMath.resolveProjectedBaseM(0.21, -0.025, 0.315) - 0.185) < 1e-9);
+      assert.equal(snowMath.resolveProjectedBaseM(0.05, -0.10, 0.02), 0);
+      assert.equal(snowMath.resolveProjectedBaseM(null, -0.025, 0.315), 0.315);
+      assert.equal(snowMath.resolveProjectedBaseM(undefined, null, 0.25), 0.25);
+      assert.equal(snowMath.resolveProjectedBaseM(null, null, null), null);
+    });
+  });
 });

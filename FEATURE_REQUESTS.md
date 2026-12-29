@@ -46,6 +46,8 @@ Backlog of feature requests and improvements to be implemented later.
   - Back button still exits the app instead of closing open overlays/cards/pop-out map.
 - [x] **Base SLR snow-quality badge on snowfall-hour temperature (not current temp)**
   - Use a snowfall-weighted temperature over actual snowing hours (when it did/will snow) instead of just the current air temperature, and clarify the badge label (e.g., *"New snow ~8:1"* vs. existing SNODAS base density *"Dry pack"*).
+- [x] **SNODAS-anchored, seam-filtered projected base curve**
+  - Filter unphysical model-handoff seams (e.g., Open-Meteo `HRRR → GFS` and `HRDPS → GDPS` freezing-cold `snow_depth` cliffs) from hourly deltas and anchor projected base at SNODAS today when available (keeping raw OM depth in tooltips).
 - [x] **Modularize `index.html` & add JS unit tests**
   - Extract pure JS logic (forecast processing, alert rules, ensemble math, units) out of the single 3,571-line `index.html`, update `scripts/sync-web.js` to copy new assets, and add automated JS unit tests.
 - [x] **Gate `webContentsDebuggingEnabled` for release builds**

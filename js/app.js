@@ -1012,6 +1012,14 @@
   }
 
   // Sorting
+  function projectedEndDepthM(om, snodas) {
+    return M.resolveProjectedBaseM(snodas?.depthM, om?.endDeltaFromStartM, om?.endDepthM);
+  }
+
+  function projectedDayDepthM(day, snodas) {
+    return M.resolveProjectedBaseM(snodas?.depthM, day?.deltaFromStartM, day?.endDepthM);
+  }
+
   function getSortedPlaces() {
     const list = state.places.map((p, idx) => ({ p, idx, d: state.dataById[p.id], distKm: getPlaceDistanceKm(p) }));
     const key = state.prefs.sort;
@@ -1028,7 +1036,7 @@
         case "past24_desc": return d.om?.past24Cm ?? -1;
         case "snow48_desc": return d.om?.snow48Cm ?? -1;
         case "snow10_desc": return d.om?.totalSnow10Cm ?? -1;
-        case "end_desc": return d.om?.endDepthM ?? -1;
+        case "end_desc": return projectedEndDepthM(d.om, d.snodas) ?? -1;
         case "name": return item.p.name.toLowerCase();
         default: return item.idx;
       }
@@ -1145,8 +1153,8 @@
       : "";
     document.getElementById("kpi48Sub").textContent = `${best48.p.name}${spread48}`;
 
-    const bestEnd = [...items].sort((a, b) => (b.d.om.endDepthM ?? -1) - (a.d.om.endDepthM ?? -1))[0];
-    document.getElementById("kpiEndVal").textContent = depthFromM(bestEnd.d.om.endDepthM);
+    const bestEnd = [...items].sort((a, b) => (projectedEndDepthM(b.d.om, b.d.snodas) ?? -1) - (projectedEndDepthM(a.d.om, a.d.snodas) ?? -1))[0];
+    document.getElementById("kpiEndVal").textContent = depthFromM(projectedEndDepthM(bestEnd.d.om, bestEnd.d.snodas));
     const meta = MODEL_META[state.prefs.model];
     document.getElementById("kpiEndSub").textContent = `${bestEnd.p.name} (${meta ? meta.shortLabel || meta.label : state.prefs.model})`;
   }
@@ -1238,7 +1246,7 @@
 
       const snow10Summary = om.isEnsemble
         ? `${snowFromCm(om.totalSnow10Cm)} (${snowRangeFromCm(om.totalSnow10MinCm, om.totalSnow10MaxCm, 0)})`
-        : `${snowFromCm(om.totalSnow10Cm)} total · Day 10: ${depthFromM(om.endDepthM)}`;
+        : `${snowFromCm(om.totalSnow10Cm)} total · Day 10: ${depthFromM(projectedEndDepthM(om, sn))}`;
 
       return `<article class="card" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Open 10-day forecast for ${esc(p.name)}">
         <div class="card-head">
@@ -1315,7 +1323,7 @@
         <td class="num">${esc(snowFromCm(om.past24Cm))}</td>
         <td class="num">${esc(snowFromCm(om.snow48Cm))}</td>
         <td class="num" style="color:var(--accent); font-weight:600;">${snow10Txt}</td>
-        <td class="num"><strong>${esc(depthFromM(om.endDepthM))}</strong></td>
+        <td class="num"><strong>${esc(depthFromM(projectedEndDepthM(om, sn)))}</strong></td>
         <td class="num">${esc(peakText)}</td>
         <td class="num">${om.rainRiskDays > 0 ? `<span class="pill pill-warn">${om.rainRiskDays}d</span>` : `<span class="meta-line">0d</span>`}</td>
         <td style="width:150px;">${renderSparkBars(om.days, 140, 28)}</td>
@@ -1347,9 +1355,17 @@
 
     const snowVals = days.map(d => snowNumFromCm(d.snowfallCm));
     const snowMaxVals = days.map(d => Number.isFinite(d.snowfallMaxCm) ? snowNumFromCm(d.snowfallMaxCm) : 0);
-    const depthVals = days.map(d => depthNumFromM(d.endDepthM));
-    const depthMinVals = days.map(d => Number.isFinite(d.endDepthMinM) ? depthNumFromM(d.endDepthMinM) : null);
-    const depthMaxVals = days.map(d => Number.isFinite(d.endDepthMaxM) ? depthNumFromM(d.endDepthMaxM) : null);
+    const hasSnodasAnchor = Number.isFinite(snodas?.depthM);
+    const depthMs = days.map(d => projectedDayDepthM(d, snodas));
+    const depthVals = depthMs.map(v => depthNumFromM(v));
+    const depthMinVals = days.map(d => {
+      const m = M.resolveProjectedBaseM(snodas?.depthM, d.deltaFromStartMinM, d.endDepthMinM);
+      return Number.isFinite(m) ? depthNumFromM(m) : null;
+    });
+    const depthMaxVals = days.map(d => {
+      const m = M.resolveProjectedBaseM(snodas?.depthM, d.deltaFromStartMaxM, d.endDepthMaxM);
+      return Number.isFinite(m) ? depthNumFromM(m) : null;
+    });
     const snVal = depthNumFromM(snodas?.depthM);
 
     // Unified scale across both daily snowfall AND projected base depth (+ ensemble envelope)
@@ -1410,7 +1426,7 @@
       const rangeTitle = (Number.isFinite(d.snowfallMinCm) && Number.isFinite(d.snowfallMaxCm))
         ? ` (range ${snowRangeFromCm(d.snowfallMinCm, d.snowfallMaxCm)})`
         : "";
-      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${fill}" fill-opacity="0.88"><title>${esc(U.fmtDayShort(d.date))}: ${esc(snowFromCm(d.snowfallCm))} snow${esc(rangeTitle)} · End base ${esc(depthFromM(d.endDepthM))}${d.rainRisk ? " · Rain risk" : ""}</title></rect>
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${fill}" fill-opacity="0.88"><title>${esc(U.fmtDayShort(d.date))}: ${esc(snowFromCm(d.snowfallCm))} snow${esc(rangeTitle)} · End base ${esc(depthFromM(depthMs[i]))}${d.rainRisk ? " · Rain risk" : ""}</title></rect>
         ${whisker}
         ${valLabel}
         <text x="${cx.toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="10.5" fill="#98aec0">${esc(U.fmtDayShort(d.date))}</text>`;
@@ -1420,11 +1436,12 @@
     const pts = days.map((d, i) => {
       const dv = depthVals[i];
       if (dv == null) return null;
-      return { x: pad.left + i * slotW + slotW / 2, y: yOf(dv), dv, date: d.date };
+      const rawTip = Number.isFinite(d.rawEndDepthM) ? ` (raw OM: ${depthFromM(d.rawEndDepthM)})` : "";
+      return { x: pad.left + i * slotW + slotW / 2, y: yOf(dv), dv, date: d.date, rawTip };
     }).filter(Boolean);
 
     const linePath = pts.map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
-    const dots = pts.map(pt => `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.6" fill="#0c141b" stroke="#4de0b2" stroke-width="2"><title>${esc(U.fmtDayShort(pt.date))} end base: ${pt.dv.toFixed(1)} ${depthUnit()}</title></circle>`).join("");
+    const dots = pts.map(pt => `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.6" fill="#0c141b" stroke="#4de0b2" stroke-width="2"><title>${esc(U.fmtDayShort(pt.date))} projected base: ${pt.dv.toFixed(1)} ${depthUnit()}${esc(pt.rawTip)}</title></circle>`).join("");
 
     // SNODAS baseline dashed line
     let snLine = "";
@@ -1434,7 +1451,8 @@
         <text x="${pad.left + 4}" y="${Math.max(pad.top + 11, sy - 4).toFixed(1)}" font-size="9.5" fill="#4de0b2">SNODAS today: ${snVal.toFixed(1)} ${depthUnit()}${snodas?.stale ? " (stale)" : ""}</text>`;
     }
 
-    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="10-day snowfall and projected base chart (unified scale)">
+    const modeNote = [hasSnodasAnchor ? "SNODAS-anchored" : "OM base", (om.seamCount || 0) > 0 ? "seam-filtered" : ""].filter(Boolean).join(" · ");
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="10-day snowfall and projected base chart (unified scale, ${esc(modeNote)})">
       ${gridSvg}
       ${bandSvg}
       ${snLine}
@@ -1554,7 +1572,7 @@
         <td>${wIcon} ${esc(wText)}</td>
         <td class="num" style="color:${day.rainRisk ? "var(--warn)" : day.snowfallCm > 0.25 ? "var(--accent)" : "var(--muted)"}; font-weight:600;">${esc(snowFromCm(day.snowfallCm))}${spreadTxt}</td>
         <td class="num">${slrTxt}</td>
-        <td class="num">${esc(depthFromM(day.endDepthM))}</td>
+        <td class="num" title="${esc(Number.isFinite(day.rawEndDepthM) ? `Raw OM depth: ${depthFromM(day.rawEndDepthM)}` : "")}">${esc(depthFromM(projectedDayDepthM(day, sn)))}</td>
         <td class="num">${esc(precipFromMm(day.precipMm))}${day.precipProb != null ? ` <span class="meta-line">${day.precipProb}%</span>` : ""}</td>
         <td class="num">${esc(tempFromC(day.tMinC))} / ${esc(tempFromC(day.tMaxC))}</td>
         <td class="num">${esc(windFromKmh(day.windMaxKmh))} <span class="meta-line">g ${esc(windFromKmh(day.gustMaxKmh))}</span></td>
@@ -1664,7 +1682,13 @@
           <div class="legend-inline">
             <span><i class="dot" style="background:#7ec8f2"></i>Daily snow</span>
             <span><i class="dot" style="background:#f5a623"></i>Rain-risk day</span>
-            <span><i class="dot" style="background:#4de0b2"></i>Projected base${om.isEnsemble ? " (band = min–max)" : ""}</span>
+            <span><i class="dot" style="background:#4de0b2"></i>Projected base${(() => {
+              const tags = [];
+              if (Number.isFinite(sn?.depthM)) tags.push("SNODAS-anchored");
+              if ((om.seamCount || 0) > 0) tags.push("seam-filtered");
+              if (om.isEnsemble) tags.push("band = min–max");
+              return tags.length ? ` (${tags.join(", ")})` : "";
+            })()}</span>
           </div>
         </div>
         ${renderSnowAndBaseChart(om, sn)}
@@ -2118,7 +2142,7 @@
             <div><span class="meta-line">SNODAS Base</span><br><strong>${esc(depthFromM(sn?.depthM))}</strong></div>
             <div><span class="meta-line">OM Base</span><br><strong>${esc(depthFromM(om.current.snowDepthM))}</strong></div>
             <div><span class="meta-line">10-Day Snow</span><br><strong style="color:#7ec8f2">${esc(snowFromCm(om.totalSnow10Cm))}</strong></div>
-            <div><span class="meta-line">Day-10 Base</span><br><strong>${esc(depthFromM(om.endDepthM))}</strong></div>
+            <div><span class="meta-line">Day-10 Base</span><br><strong>${esc(depthFromM(projectedEndDepthM(om, sn)))}</strong></div>
           </div>
           <button type="button" class="btn btn-primary btn-sm" style="width:100%; justify-content:center;" data-save-pin="1">+ Save This Spot</button>
         `;

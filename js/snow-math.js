@@ -232,6 +232,107 @@
     return out;
   }
 
+  /**
+   * Filter unphysical model-handoff seams (e.g., Open-Meteo seamless HRRR→GFS or HRDPS→GDPS jumps)
+   * out of an hourly snow_depth series while preserving real melt, rain-on-snow, snowfall, and settling.
+   *
+   * Returns { depthsM: Array<number|null>, deltasFromStartM: Array<number|null>, startDepthM, seamCount }.
+   */
+  function filterSnowDepthSeams(hourly, startIdx = 0) {
+    const rawDepths = Array.isArray(hourly?.snow_depth) ? hourly.snow_depth : [];
+    const temps = Array.isArray(hourly?.temperature_2m) ? hourly.temperature_2m : [];
+    const snowfalls = Array.isArray(hourly?.snowfall) ? hourly.snowfall : [];
+    const rains = Array.isArray(hourly?.rain) ? hourly.rain : [];
+    const n = rawDepths.length;
+
+    const depthsM = rawDepths.map(v => (Number.isFinite(v) ? v : null));
+    const deltasFromStartM = new Array(n).fill(null);
+
+    if (!n) {
+      return { depthsM, deltasFromStartM, startDepthM: null, seamCount: 0 };
+    }
+
+    const sIdx = Math.max(0, Math.min(startIdx, n - 1));
+    let anchorIdx = -1;
+    for (let i = sIdx; i < n; i++) {
+      if (Number.isFinite(rawDepths[i])) {
+        anchorIdx = i;
+        break;
+      }
+    }
+    if (anchorIdx < 0) {
+      return { depthsM, deltasFromStartM, startDepthM: null, seamCount: 0 };
+    }
+
+    const startDepthM = rawDepths[anchorIdx];
+    depthsM[anchorIdx] = startDepthM;
+    deltasFromStartM[anchorIdx] = 0;
+
+    let prevRawIdx = anchorIdx;
+    let prevFiltered = startDepthM;
+    let seamCount = 0;
+
+    for (let i = anchorIdx + 1; i < n; i++) {
+      const currRaw = rawDepths[i];
+      if (!Number.isFinite(currRaw)) {
+        depthsM[i] = null;
+        deltasFromStartM[i] = null;
+        continue;
+      }
+
+      const prevRaw = rawDepths[prevRawIdx];
+      const gapHrs = Math.max(1, i - prevRawIdx);
+      const rawDelta = currRaw - prevRaw;
+      const ratePerHr = rawDelta / gapHrs;
+
+      // Aggregate temp/snow/rain over the gap so 3h/6h model steps are judged fairly
+      let maxTemp = -Infinity;
+      let hasTemp = false;
+      let sumSnowCm = 0;
+      let sumRainMm = 0;
+      for (let g = prevRawIdx; g <= i; g++) {
+        if (Number.isFinite(temps[g])) {
+          if (temps[g] > maxTemp) maxTemp = temps[g];
+          hasTemp = true;
+        }
+        if (g > prevRawIdx) {
+          if (Number.isFinite(snowfalls[g])) sumSnowCm += snowfalls[g];
+          if (Number.isFinite(rains[g])) sumRainMm += rains[g];
+        }
+      }
+
+      // Cold drop seam: losing >1.2 cm/hr while strictly below freezing (-1°C) with no rain
+      const isColdDropSeam = ratePerHr < -0.012 && hasTemp && maxTemp <= -1.0 && sumRainMm < 0.2;
+      // Dry upward spike seam: gaining >1.5 cm/hr with virtually zero snowfall (<0.2 cm over gap)
+      const isDrySpikeSeam = ratePerHr > 0.015 && sumSnowCm < 0.2;
+
+      let effectiveDelta = rawDelta;
+      if (isColdDropSeam || isDrySpikeSeam) {
+        effectiveDelta = 0;
+        seamCount++;
+      }
+
+      prevFiltered = Math.max(0, prevFiltered + effectiveDelta);
+      depthsM[i] = prevFiltered;
+      deltasFromStartM[i] = prevFiltered - startDepthM;
+      prevRawIdx = i;
+    }
+
+    return { depthsM, deltasFromStartM, startDepthM, seamCount };
+  }
+
+  /**
+   * Resolve a day's projected snow base depth (m):
+   * - If a valid SNODAS current base is available and deltaFromStartM is finite, anchor at SNODAS.
+   * - Otherwise fall back to the seam-filtered model depth.
+   */
+  function resolveProjectedBaseM(snodasDepthM, deltaFromStartM, fallbackDepthM) {
+    if (Number.isFinite(snodasDepthM) && Number.isFinite(deltaFromStartM)) {
+      return Math.max(0, snodasDepthM + deltaFromStartM);
+    }
+    return Number.isFinite(fallbackDepthM) ? fallbackDepthM : null;
+  }
+
   function processOpenMeteo(raw, { forecastDays = FORECAST_DAYS } = {}) {
     const elevM = Number.isFinite(raw?.elevation) ? raw.elevation : null;
     const dTimes = raw?.daily?.time || [];
@@ -239,6 +340,9 @@
     const offset = dTimes.length > forecastDays ? dTimes.length - forecastDays : 0;
     const curTime = raw?.current?.time || null;
     const curIdx = findCurrentHourIndex(hTimes, curTime, raw?.utc_offset_seconds);
+
+    // Filter unphysical HRRR→GFS / HRDPS→GDPS model-handoff seams from current hour forward
+    const seamFiltered = filterSnowDepthSeams(raw?.hourly, curIdx);
 
     // Past 24h snowfall ending at current hour
     let past24Cm = 0;
@@ -258,17 +362,23 @@
       if (di >= dTimes.length) break;
       const date = dTimes[di];
 
+      const rawSnowDepths = [];
       const snowDepths = [];
+      const dayDeltas = [];
       const freezeLevels = [];
       const snowHours = [];
       const allTemps = [];
       for (let h = 0; h < hTimes.length; h++) {
         if (hTimes[h].startsWith(date)) {
-          const sd = raw.hourly?.snow_depth?.[h];
+          const rsd = raw.hourly?.snow_depth?.[h];
+          const fsd = seamFiltered.depthsM[h];
+          const dd = seamFiltered.deltasFromStartM[h];
           const fl = raw.hourly?.freezing_level_height?.[h];
           const tp = raw.hourly?.temperature_2m?.[h];
           const sf = raw.hourly?.snowfall?.[h];
-          if (Number.isFinite(sd)) snowDepths.push(sd);
+          if (Number.isFinite(rsd)) rawSnowDepths.push(rsd);
+          if (Number.isFinite(fsd)) snowDepths.push(fsd);
+          if (Number.isFinite(dd)) dayDeltas.push(dd);
           if (Number.isFinite(fl)) freezeLevels.push(fl);
           if (Number.isFinite(tp)) {
             allTemps.push(tp);
@@ -277,7 +387,9 @@
         }
       }
 
+      const rawEndDepthM = rawSnowDepths.length ? rawSnowDepths[rawSnowDepths.length - 1] : null;
       const endDepthM = snowDepths.length ? snowDepths[snowDepths.length - 1] : null;
+      const deltaFromStartM = dayDeltas.length ? dayDeltas[dayDeltas.length - 1] : null;
       const avgDepthM = snowDepths.length ? snowDepths.reduce((a, b) => a + b, 0) / snowDepths.length : null;
       const maxFreezeM = freezeLevels.length ? Math.max(...freezeLevels) : null;
       const minFreezeM = freezeLevels.length ? Math.min(...freezeLevels) : null;
@@ -313,6 +425,8 @@
         sunrise: raw.daily?.sunrise?.[di] ?? null,
         sunset: raw.daily?.sunset?.[di] ?? null,
         endDepthM,
+        rawEndDepthM,
+        deltaFromStartM,
         avgDepthM,
         minFreezeM,
         maxFreezeM,
@@ -328,6 +442,7 @@
     const peakDay = days.reduce((best, d) => (!best || d.snowfallCm > best.snowfallCm ? d : best), null);
     const rainRiskDays = days.filter(d => d.rainRisk).length;
     const endDepthM = days.length ? days[days.length - 1].endDepthM : null;
+    const endDeltaFromStartM = days.length ? days[days.length - 1].deltaFromStartM : null;
 
     const hourly48 = extractHourlySlice(hTimes, {
       snowfall: raw.hourly?.snowfall || [],
@@ -369,7 +484,9 @@
       slrSnow48Cm,
       peakDay,
       rainRiskDays,
-      endDepthM
+      endDepthM,
+      endDeltaFromStartM,
+      seamCount: seamFiltered.seamCount
     };
   }
 
@@ -427,6 +544,10 @@
       const edVals = ds.map(d => d.endDepthM);
       const edMM = minMax(edVals);
       const edMed = median(edVals);
+      const deltaVals = ds.map(d => d.deltaFromStartM);
+      const deltaMM = minMax(deltaVals);
+      const deltaMed = median(deltaVals);
+      const rawEdMed = median(ds.map(d => d.rawEndDepthM));
 
       const prMed = median(ds.map(d => d.precipMm)) ?? 0;
       const ppMed = median(ds.map(d => d.precipProb));
@@ -458,8 +579,12 @@
         snowQuality: slrInfo.label,
         snowQualityTone: slrInfo.tone,
         endDepthM: edMed,
+        rawEndDepthM: rawEdMed,
         endDepthMinM: edMM.min,
         endDepthMaxM: edMM.max,
+        deltaFromStartM: deltaMed,
+        deltaFromStartMinM: deltaMM.min,
+        deltaFromStartMaxM: deltaMM.max,
         precipMm: prMed,
         precipProb: ppMed != null ? Math.round(ppMed) : null,
         tMaxC: tMaxMed,
@@ -504,6 +629,9 @@
     const snow48Cm = median(snow48Vals) ?? 0;
     const slrSnow48Cm = median(members.map(m => m.processed.slrSnow48Cm)) ?? 0;
     const endDepthM = median(endVals);
+    const endDeltaVals = members.map(m => m.processed.endDeltaFromStartM);
+    const endDeltaFromStartM = median(endDeltaVals);
+    const seamCount = members.reduce((sum, m) => sum + (m.processed.seamCount || 0), 0);
     const peakDay = days.reduce((best, d) => (!best || d.snowfallCm > best.snowfallCm ? d : best), null);
     const rainRiskDays = days.filter(d => d.rainRisk).length;
 
@@ -539,8 +667,10 @@
       peakDay,
       rainRiskDays,
       endDepthM,
+      endDeltaFromStartM,
       endDepthMinM: endMM.min,
-      endDepthMaxM: endMM.max
+      endDepthMaxM: endMM.max,
+      seamCount
     };
   }
 
@@ -600,6 +730,8 @@
     isRainRiskDay,
     findCurrentHourIndex,
     processOpenMeteo,
+    filterSnowDepthSeams,
+    resolveProjectedBaseM,
     extractModelPayload,
     processEnsembleBatch,
     parseModelComparison
