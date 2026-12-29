@@ -1,0 +1,13 @@
+{
+  "appId": "com.snowbase.app",
+  "appName": "SnowBase",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": true
+  }
+}

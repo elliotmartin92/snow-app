@@ -455,6 +455,112 @@
       border-color: var(--border);
     }
 
+    .pill-alert {
+      background: rgba(86, 197, 150, 0.18);
+      color: #7ee8ba;
+      border-color: rgba(86, 197, 150, 0.5);
+    }
+
+    .pill-alert-idle {
+      background: rgba(126, 200, 242, 0.1);
+      color: var(--accent);
+      border-color: rgba(126, 200, 242, 0.28);
+    }
+
+    .btn-count {
+      display: inline-grid;
+      place-items: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: rgba(126, 200, 242, 0.22);
+      color: var(--snow);
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .btn-count.is-triggered {
+      background: var(--good);
+      color: #062116;
+    }
+
+    .alert-fieldset {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      margin: 0;
+      display: grid;
+      gap: 10px;
+    }
+
+    .alert-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+      font-weight: 600;
+      color: var(--snow);
+    }
+
+    .alert-toggle input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent-strong);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .alert-sub-grid {
+      display: grid;
+      gap: 10px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border-soft);
+    }
+
+    .alert-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .alert-row {
+      background: var(--bg);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-sm);
+      padding: 10px 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .alert-row.is-triggered {
+      border-color: rgba(86, 197, 150, 0.45);
+      background: linear-gradient(135deg, rgba(86, 197, 150, 0.08), rgba(12, 20, 27, 0.96));
+    }
+
+    .alert-row-title {
+      font-weight: 600;
+      color: var(--snow);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .alert-status-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 11px 13px;
+      display: grid;
+      gap: 8px;
+    }
+
     .resort-box {
       background: linear-gradient(135deg, rgba(86, 197, 150, 0.08), rgba(12, 20, 27, 0.92));
       border: 1px solid rgba(86, 197, 150, 0.28);
@@ -1010,6 +1116,11 @@
           <button type="button" class="seg-btn" id="unitMet">cm / °C</button>
         </div>
 
+        <button type="button" class="btn" id="alertsBtn" aria-label="Manage snow alerts">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span>Alerts</span>
+          <span class="btn-count hidden" id="alertsCount">0</span>
+        </button>
         <button type="button" class="btn" id="refreshBtn">↻ Refresh</button>
         <button type="button" class="btn btn-primary" id="addPlaceBtn">+ Add Place</button>
       </div>
@@ -1185,6 +1296,45 @@
             <label for="placeWebcam">Nearby webcam URL (optional)</label>
             <input id="placeWebcam" class="input" type="url" placeholder="https://www.weatherbug.com/traffic-cam/...">
           </div>
+          <fieldset class="alert-fieldset">
+            <label class="alert-toggle" for="placeAlertEnabled">
+              <span>Snow Alert (opt-in for this site)</span>
+              <input id="placeAlertEnabled" type="checkbox">
+            </label>
+            <div class="meta-line">Off by default. Fires only when forecast snow exceeds your threshold <strong>and</strong> current base meets the minimum.</div>
+            <div id="placeAlertFields" class="alert-sub-grid hidden">
+              <div class="form-row">
+                <div class="field">
+                  <label for="placeAlertSnow48" id="placeAlertSnow48Lbl">Next 48h snow &gt; (in)</label>
+                  <input id="placeAlertSnow48" class="input" type="number" step="0.5" min="0.5" max="100" value="6">
+                </div>
+                <div class="field">
+                  <label for="placeAlertMinBase" id="placeAlertMinBaseLbl">Current base &ge; (in)</label>
+                  <input id="placeAlertMinBase" class="input" type="number" step="0.5" min="0" max="200" value="6">
+                </div>
+              </div>
+              <div class="form-row">
+                <div class="field">
+                  <label for="placeAlertBaseSrc">Current base source</label>
+                  <select id="placeAlertBaseSrc" class="input">
+                    <option value="best">Best (Resort → SNODAS → OM)</option>
+                    <option value="snodas">SNODAS (~1 km)</option>
+                    <option value="open_meteo">Open-Meteo</option>
+                    <option value="resort">Official Resort Report</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="placeAlertCooldown">Cooldown (hours)</label>
+                  <select id="placeAlertCooldown" class="input">
+                    <option value="12">12 hours</option>
+                    <option value="24" selected>24 hours</option>
+                    <option value="48">48 hours</option>
+                    <option value="72">72 hours</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </fieldset>
           <div class="meta-line">Tip: You can also click anywhere on the map to prefill exact coordinates.</div>
           <div class="modal-actions">
             <button type="button" class="btn btn-danger hidden" id="deletePlaceBtn">Delete</button>
@@ -1195,6 +1345,20 @@
           </div>
         </form>
       </div>
+    </div>
+  </div>
+
+  <!-- Alerts Modal -->
+  <div id="alertsBackdrop" class="backdrop" role="dialog" aria-modal="true" aria-labelledby="alertsModalTitle">
+    <div class="modal" style="max-width:680px;">
+      <div class="modal-head">
+        <div>
+          <h2 id="alertsModalTitle">Snow Alerts</h2>
+          <div class="meta-line">Opt-in per site · Checks forecast snowfall only when current base meets your minimum</div>
+        </div>
+        <button type="button" class="close-btn" id="closeAlertsBtn" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body" id="alertsBody"></div>
     </div>
   </div>
 
@@ -1210,6 +1374,22 @@
       const RESORT_SEED_KEY = "snowbase_seed_resorts_v1";
       const FORECAST_DAYS = 10;
       const NOAA_BASE = "https://mapservices.weather.noaa.gov/raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer";
+      const DEFAULT_ALERT_RULE = {
+        enabled: false,
+        minSnow48In: 6,
+        minBaseIn: 6,
+        baseSource: "best",
+        cooldownHours: 24
+      };
+      const BASE_SOURCE_LABELS = {
+        best: "Best available",
+        snodas: "SNODAS (~1 km)",
+        open_meteo: "Open-Meteo",
+        resort: "Official resort"
+      };
+      const nativeBridge = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SnowBaseNative)
+        ? window.Capacitor.Plugins.SnowBaseNative
+        : null;
 
       // Official resort snow report sources (CORS-enabled, zero API key)
       const RESORT_SOURCES = {
@@ -1339,6 +1519,7 @@
         snodasError: false,
         openDetailId: null,
         lastUpdated: null,
+        alertStatus: null,
         map: null,
         markersLayer: null,
         probeMarker: null,
@@ -1433,6 +1614,93 @@
 
       function savePlaces() {
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.places)); } catch {}
+        if (nativeBridge && typeof nativeBridge.savePlaces === "function") {
+          nativeBridge.savePlaces({ places: state.places }).catch(err => console.warn("Native savePlaces failed:", err));
+        }
+      }
+
+      function normalizeAlertRule(raw) {
+        if (!raw || typeof raw !== "object") return { ...DEFAULT_ALERT_RULE };
+        const minSnow48In = Number(raw.minSnow48In);
+        const minBaseIn = Number(raw.minBaseIn);
+        const cooldownHours = Number(raw.cooldownHours);
+        const baseSource = BASE_SOURCE_LABELS[raw.baseSource] ? raw.baseSource : "best";
+        return {
+          enabled: Boolean(raw.enabled),
+          minSnow48In: Number.isFinite(minSnow48In) && minSnow48In > 0 ? minSnow48In : DEFAULT_ALERT_RULE.minSnow48In,
+          minBaseIn: Number.isFinite(minBaseIn) && minBaseIn >= 0 ? minBaseIn : DEFAULT_ALERT_RULE.minBaseIn,
+          baseSource,
+          cooldownHours: Number.isFinite(cooldownHours) && cooldownHours >= 1 ? Math.round(cooldownHours) : DEFAULT_ALERT_RULE.cooldownHours
+        };
+      }
+
+      function getEffectiveBase(place, data, source = "best") {
+        if (!data) return { baseIn: null, label: "Loading" };
+        const resortIn = (data.resort && !data.resort.error && Number.isFinite(data.resort.baseMaxIn))
+          ? data.resort.baseMaxIn
+          : (data.resort && !data.resort.error && Number.isFinite(data.resort.baseMinIn))
+            ? data.resort.baseMinIn
+            : null;
+        const snodasIn = Number.isFinite(data.snodas?.depthM) ? data.snodas.depthM * 39.3700787 : null;
+        const omIn = Number.isFinite(data.om?.current?.snowDepthM) ? data.om.current.snowDepthM * 39.3700787 : null;
+
+        if (source === "resort") return { baseIn: resortIn, label: "Official resort" };
+        if (source === "snodas") return { baseIn: snodasIn, label: "SNODAS" };
+        if (source === "open_meteo") return { baseIn: omIn, label: "Open-Meteo" };
+
+        if (resortIn != null) return { baseIn: resortIn, label: "Official resort" };
+        if (snodasIn != null) return { baseIn: snodasIn, label: "SNODAS" };
+        if (omIn != null) return { baseIn: omIn, label: "Open-Meteo" };
+        return { baseIn: null, label: "Unavailable" };
+      }
+
+      function evaluateAlertRule(place, data) {
+        const rule = normalizeAlertRule(place?.alert);
+        const snow48In = Number.isFinite(data?.om?.snow48Cm) ? data.om.snow48Cm * 0.393700787 : null;
+        const base = getEffectiveBase(place, data, rule.baseSource);
+        const rainRisk48 = Boolean(data?.om?.days?.slice(0, 2).some(d => d.rainRisk));
+        const readyBase = base.baseIn != null && base.baseIn >= rule.minBaseIn;
+        const readySnow = snow48In != null && snow48In > rule.minSnow48In;
+        const triggered = Boolean(rule.enabled && readyBase && readySnow);
+        let statusText = "Off";
+        if (rule.enabled) {
+          if (!data?.om) statusText = "Loading";
+          else if (triggered) statusText = "Triggered";
+          else if (base.baseIn == null) statusText = "Base N/A";
+          else if (!readyBase) statusText = "Needs base";
+          else statusText = "Watching";
+        }
+        return {
+          rule,
+          enabled: rule.enabled,
+          triggered,
+          readyBase,
+          readySnow,
+          snow48In,
+          baseIn: base.baseIn,
+          baseSourceLabel: base.label,
+          rainRisk48,
+          statusText
+        };
+      }
+
+      async function httpGetText(url, timeoutMs = 10000) {
+        if (nativeBridge && typeof nativeBridge.httpGet === "function") {
+          const res = await nativeBridge.httpGet({ url, timeoutMs });
+          if (!res || res.status < 200 || res.status >= 300) {
+            throw new Error(`HTTP ${res ? res.status : "error"}`);
+          }
+          return String(res.body || "");
+        }
+        const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+        try {
+          const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return await res.text();
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
       }
 
       function loadPrefs() {
@@ -1445,6 +1713,9 @@
 
       function savePrefs() {
         try { localStorage.setItem(PREFS_KEY, JSON.stringify(state.prefs)); } catch {}
+        if (nativeBridge && typeof nativeBridge.savePrefs === "function") {
+          nativeBridge.savePrefs({ prefs: state.prefs }).catch(err => console.warn("Native savePrefs failed:", err));
+        }
       }
 
       // Escaping & formatting helpers
@@ -1658,29 +1929,17 @@
           return n;
         };
 
-        async function fetchWithTimeout(targetUrl, ms = 10000) {
-          const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-          const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
-          try {
-            return await fetch(targetUrl, ctrl ? { signal: ctrl.signal } : undefined);
-          } finally {
-            if (timer) clearTimeout(timer);
-          }
-        }
-
-        let res;
+        let json;
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            res = await fetchWithTimeout(url, 10000);
-            if (!res.ok) throw new Error(`NOAA SNODAS HTTP ${res.status}`);
+            const text = await httpGetText(url, 10000);
+            json = JSON.parse(text);
             break;
           } catch (err) {
             if (attempt === 1) throw err;
             await new Promise(r => setTimeout(r, 600));
           }
         }
-
-        const json = await res.json();
         const results = json.results || [];
         const dImg = results.find(r => r.layerId === 3);
         const sImg = results.find(r => r.layerId === 7);
@@ -1889,14 +2148,11 @@
         if (resortInFlight[reportKey]) return resortInFlight[reportKey];
 
         const job = (async () => {
-          const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-          const timer = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
           try {
-            const res = await fetch(src.fetchUrl, ctrl ? { signal: ctrl.signal } : undefined);
-            if (!res.ok) throw new Error(`${src.label} report HTTP ${res.status}`);
+            const body = await httpGetText(src.fetchUrl, 10000);
             const data = src.kind === "bristol_wp"
-              ? parseBristolReport(await res.json(), src.pageUrl)
-              : parseHolidayValleyReport(await res.text(), src.pageUrl);
+              ? parseBristolReport(JSON.parse(body), src.pageUrl)
+              : parseHolidayValleyReport(body, src.pageUrl);
             setCachedResort(reportKey, data, { isError: false });
             return data;
           } catch (err) {
@@ -1904,7 +2160,6 @@
             setCachedResort(reportKey, fallback, { isError: true });
             throw err;
           } finally {
-            if (timer) clearTimeout(timer);
             delete resortInFlight[reportKey];
           }
         })();
@@ -2330,6 +2585,10 @@
           const camChipHtml = cams.length
             ? `<a class="cam-chip" href="${esc(cams[0].url)}" target="_blank" rel="noopener" title="${esc(`${cams[0].label}${cams[0].dist ? ` (${cams[0].dist})` : ""}${cams.length > 1 ? ` · +${cams.length - 1} more in details` : ""}`)}" aria-label="Open nearby webcam for ${esc(p.name)}">${CAM_ICON_SVG}<span>${cams.length > 1 ? `Cams (${cams.length})` : "Cam"} ↗</span></a>`
             : "";
+          const al = evaluateAlertRule(p, d);
+          const alertChipHtml = al.enabled
+            ? `<span class="pill ${al.triggered ? "pill-alert" : "pill-alert-idle"}" title="${esc(`Alert: >${depthFromIn(al.rule.minSnow48In, 1)}/48h when base ≥ ${depthFromIn(al.rule.minBaseIn, 1)} (${al.statusText})`)}">${al.triggered ? "🔔 Alert Ready" : "🔔 Alert On"}</span>`
+            : "";
 
           return `<article class="card" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Open 10-day forecast for ${esc(p.name)}">
             <div class="card-head">
@@ -2339,6 +2598,7 @@
               </div>
               <div class="card-head-right">
                 ${badge}
+                ${alertChipHtml}
                 ${camChipHtml}
               </div>
             </div>
@@ -2608,10 +2868,27 @@
               </div>
             </div>`
           : "";
+        const al = evaluateAlertRule(place, d);
+        const alertDetailHtml = `
+          <div class="alert-status-card" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+            <div>
+              <div class="kpi-label">Snow Alert</div>
+              <div class="meta-line" style="color:var(--text); margin-top:2px;">
+                ${al.enabled
+                  ? `Notify when <strong>48h &gt; ${esc(depthFromIn(al.rule.minSnow48In, 1))}</strong> and <strong>base &ge; ${esc(depthFromIn(al.rule.minBaseIn, 1))}</strong> (${esc(BASE_SOURCE_LABELS[al.rule.baseSource])}) · Currently ${esc(depthFromIn(al.baseIn, 1))} base / ${esc(depthFromIn(al.snow48In, 1))} 48h`
+                  : "Opt-in alert is currently off for this site."}
+              </div>
+            </div>
+            <div class="controls">
+              <span class="pill ${al.triggered ? "pill-alert" : al.enabled ? "pill-alert-idle" : "pill-muted"}">${esc(al.statusText)}</span>
+              <button type="button" class="btn btn-sm" id="detailAlertEditBtn">${al.enabled ? "Edit Alert" : "Enable Alert"}</button>
+            </div>
+          </div>`;
 
         const scrollY = preserveScroll ? backdrop.scrollTop : 0;
         body.innerHTML = `
           ${resortDetailHtml}
+          ${alertDetailHtml}
           <div class="model-grid" id="modelCompareGrid">
             <div class="model-chip">
               <div class="mname"><span class="dot" style="background:var(--snodas)"></span>SNODAS (~1 km)</div>
@@ -2680,6 +2957,8 @@
 
         backdrop.classList.add("open");
         backdrop.scrollTop = scrollY;
+        const editAlertBtn = document.getElementById("detailAlertEditBtn");
+        if (editAlertBtn) editAlertBtn.addEventListener("click", () => openPlaceModal(place));
 
         // Async fill multi-model spread
         try {
@@ -2712,8 +2991,20 @@
       }
 
       // Place add/edit modal
+      function syncAlertFieldLabels() {
+        const u = depthUnit();
+        document.getElementById("placeAlertSnow48Lbl").textContent = `Next 48h snow > (${u})`;
+        document.getElementById("placeAlertMinBaseLbl").textContent = `Current base ≥ (${u})`;
+      }
+
+      function syncAlertFieldsVisibility() {
+        const on = document.getElementById("placeAlertEnabled").checked;
+        document.getElementById("placeAlertFields").classList.toggle("hidden", !on);
+      }
+
       function openPlaceModal(existing = null, prefillCoords = null) {
         const isEdit = Boolean(existing);
+        const rule = normalizeAlertRule(existing?.alert);
         document.getElementById("placeModalTitle").textContent = isEdit ? "Edit Place" : "Add Place";
         document.getElementById("placeId").value = isEdit ? existing.id : "";
         document.getElementById("placeName").value = isEdit ? existing.name : "";
@@ -2722,6 +3013,13 @@
         document.getElementById("placeLon").value = isEdit ? existing.lon.toFixed(4) : (prefillCoords ? prefillCoords.lon.toFixed(4) : "");
         document.getElementById("placeWebcam").setCustomValidity("");
         document.getElementById("placeWebcam").value = isEdit ? (existing.webcamUrl || "") : "";
+        document.getElementById("placeAlertEnabled").checked = rule.enabled;
+        syncAlertFieldLabels();
+        document.getElementById("placeAlertSnow48").value = isImp() ? rule.minSnow48In : Number((rule.minSnow48In * 2.54).toFixed(1));
+        document.getElementById("placeAlertMinBase").value = isImp() ? rule.minBaseIn : Number((rule.minBaseIn * 2.54).toFixed(1));
+        document.getElementById("placeAlertBaseSrc").value = rule.baseSource;
+        document.getElementById("placeAlertCooldown").value = String(rule.cooldownHours);
+        syncAlertFieldsVisibility();
         document.getElementById("deletePlaceBtn").classList.toggle("hidden", !isEdit);
         document.getElementById("placeBackdrop").classList.add("open");
         document.getElementById("placeName").focus();
@@ -2729,6 +3027,173 @@
 
       function closePlaceModal() {
         document.getElementById("placeBackdrop").classList.remove("open");
+      }
+
+      // Alerts modal
+      function updateAlertsBadge() {
+        const badge = document.getElementById("alertsCount");
+        if (!badge) return;
+        const evals = state.places.map(p => evaluateAlertRule(p, state.dataById[p.id]));
+        const enabledCount = evals.filter(e => e.enabled).length;
+        const triggeredCount = evals.filter(e => e.triggered).length;
+        badge.classList.toggle("hidden", enabledCount === 0);
+        badge.classList.toggle("is-triggered", triggeredCount > 0);
+        badge.textContent = triggeredCount > 0 ? `${triggeredCount}!` : String(enabledCount);
+      }
+
+      async function refreshAlertStatus() {
+        if (!nativeBridge || typeof nativeBridge.getAlertStatus !== "function") return;
+        try {
+          state.alertStatus = await nativeBridge.getAlertStatus();
+        } catch (err) {
+          console.warn("getAlertStatus failed:", err);
+        }
+      }
+
+      function renderAlertsModal() {
+        const body = document.getElementById("alertsBody");
+        const isNative = Boolean(nativeBridge);
+        const st = state.alertStatus;
+        const permText = !isNative
+          ? "Web mode (saves with pins)"
+          : st?.notificationPermission === "granted"
+            ? "Granted"
+            : st?.notificationPermission === "denied"
+              ? "Blocked — enable in Android Settings"
+              : "Not requested yet";
+        const lastRunText = st?.lastCheckTs
+          ? new Date(st.lastCheckTs).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+          : "Never yet";
+
+        const optedIn = state.places.filter(p => normalizeAlertRule(p.alert).enabled);
+        const optedOut = state.places.filter(p => !normalizeAlertRule(p.alert).enabled);
+
+        const statusControls = isNative
+          ? `<div class="controls">
+              ${st?.notificationPermission !== "granted" ? `<button type="button" class="btn btn-primary btn-sm" id="grantNotifBtn">Enable Notifications</button>` : ""}
+              <button type="button" class="btn btn-sm" id="checkAlertsNowBtn">Check Alerts Now</button>
+              <button type="button" class="btn btn-sm" id="testAlertBtn">Send Test Alert</button>
+            </div>`
+          : `<div class="meta-line">Background Android notifications run automatically every 3 hours in the SnowBase Android app. Rules configured here are preserved in <strong>Export / Import Pins</strong>.</div>`;
+
+        const optedInRows = optedIn.length
+          ? optedIn.map(p => {
+              const al = evaluateAlertRule(p, state.dataById[p.id]);
+              return `<div class="alert-row${al.triggered ? " is-triggered" : ""}">
+                <div>
+                  <div class="alert-row-title">${esc(p.name)} <span class="pill ${al.triggered ? "pill-alert" : "pill-alert-idle"}">${esc(al.statusText)}</span></div>
+                  <div class="meta-line">Rule: 48h &gt; ${esc(depthFromIn(al.rule.minSnow48In, 1))} &amp; base &ge; ${esc(depthFromIn(al.rule.minBaseIn, 1))} (${esc(BASE_SOURCE_LABELS[al.rule.baseSource])}) · Cooldown ${al.rule.cooldownHours}h</div>
+                  <div class="meta-line">Now: Base ${esc(depthFromIn(al.baseIn, 1))} (${esc(al.baseSourceLabel)}) · 48h ${esc(depthFromIn(al.snow48In, 1))}${al.rainRisk48 ? " · ⚠ Rain risk" : ""}</div>
+                </div>
+                <button type="button" class="btn btn-sm" data-edit-alert="${esc(p.id)}">Edit</button>
+              </div>`;
+            }).join("")
+          : `<div class="meta-line" style="padding:8px 0;">No sites have alerts enabled yet. Tap <strong>Enable</strong> on any site below (or edit any pin).</div>`;
+
+        const quickAddRows = optedOut.map(p => `<button type="button" class="btn btn-sm" data-enable-alert="${esc(p.id)}">+ ${esc(p.name)}</button>`).join("");
+
+        const historyRows = (st?.history && st.history.length)
+          ? `<div class="alert-list">${st.history.slice(0, 6).map(h => `
+              <div class="alert-row">
+                <div>
+                  <div class="alert-row-title">${esc(h.title || h.placeName || "Alert")}</div>
+                  <div class="meta-line">${esc(h.body || "")}</div>
+                </div>
+                <div class="meta-line">${h.ts ? esc(new Date(h.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : ""}</div>
+              </div>`).join("")}</div>`
+          : "";
+
+        body.innerHTML = `
+          <div class="alert-status-card">
+            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px;">
+              <div>
+                <div class="kpi-label">Background Checker</div>
+                <div class="meta-line" style="color:var(--text); margin-top:2px;">Notifications: <strong>${esc(permText)}</strong> · Last check: <strong>${esc(lastRunText)}</strong></div>
+                ${st?.lastCheckSummary ? `<div class="meta-line" style="margin-top:2px;">${esc(st.lastCheckSummary)}</div>` : ""}
+              </div>
+              <span class="pill ${isNative ? "pill-fresh" : "pill-muted"}">${isNative ? "Android Native" : "Web Browser"}</span>
+            </div>
+            ${statusControls}
+          </div>
+
+          <div>
+            <h3 style="font-size:1.15rem; margin-bottom:8px;">Opted-In Sites (${optedIn.length})</h3>
+            <div class="alert-list">${optedInRows}</div>
+          </div>
+
+          ${optedOut.length ? `
+          <div>
+            <h3 style="font-size:1.15rem; margin-bottom:8px;">Quick Enable (6" / 6" default)</h3>
+            <div class="links-row">${quickAddRows}</div>
+          </div>` : ""}
+
+          ${historyRows ? `<div><h3 style="font-size:1.15rem; margin-bottom:8px;">Recent Alerts</h3>${historyRows}</div>` : ""}
+        `;
+
+        body.querySelectorAll("[data-edit-alert]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const p = state.places.find(x => x.id === btn.dataset.editAlert);
+            if (p) { closeAlertsModal(); openPlaceModal(p); }
+          });
+        });
+        body.querySelectorAll("[data-enable-alert]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const p = state.places.find(x => x.id === btn.dataset.enableAlert);
+            if (!p) return;
+            p.alert = { ...DEFAULT_ALERT_RULE, enabled: true };
+            savePlaces();
+            renderAll();
+            renderAlertsModal();
+          });
+        });
+
+        const grantBtn = document.getElementById("grantNotifBtn");
+        if (grantBtn && nativeBridge) {
+          grantBtn.addEventListener("click", async () => {
+            await nativeBridge.requestNotificationPermission().catch(() => {});
+            await refreshAlertStatus();
+            renderAlertsModal();
+          });
+        }
+        const checkBtn = document.getElementById("checkAlertsNowBtn");
+        if (checkBtn && nativeBridge) {
+          checkBtn.addEventListener("click", async () => {
+            checkBtn.disabled = true;
+            checkBtn.textContent = "Checking…";
+            try {
+              await nativeBridge.checkAlertsNow({ ignoreCooldown: false });
+              await refreshAlertStatus();
+            } catch (err) {
+              setNotice(`Alert check failed: ${err.message || err}`);
+            } finally {
+              renderAlertsModal();
+            }
+          });
+        }
+        const testBtn = document.getElementById("testAlertBtn");
+        if (testBtn && nativeBridge) {
+          testBtn.addEventListener("click", async () => {
+            try {
+              await nativeBridge.requestNotificationPermission().catch(() => {});
+              await nativeBridge.sendTestAlert();
+              await refreshAlertStatus();
+            } catch (err) {
+              setNotice(`Could not send test alert: ${err.message || err}`);
+            } finally {
+              renderAlertsModal();
+            }
+          });
+        }
+      }
+
+      async function openAlertsModal() {
+        await refreshAlertStatus();
+        renderAlertsModal();
+        document.getElementById("alertsBackdrop").classList.add("open");
+      }
+
+      function closeAlertsModal() {
+        document.getElementById("alertsBackdrop").classList.remove("open");
       }
 
       // Map
@@ -2893,6 +3358,7 @@
         renderKpis();
         renderPlaces();
         renderMapMarkers();
+        updateAlertsBadge();
       }
 
       // Wire events
@@ -2908,6 +3374,10 @@
       document.getElementById("viewTable").addEventListener("click", () => { state.prefs.view = "table"; savePrefs(); renderAll(); });
       document.getElementById("sortSelect").addEventListener("change", (e) => { state.prefs.sort = e.target.value; savePrefs(); renderPlaces(); });
       document.getElementById("modelSelect").addEventListener("change", (e) => { state.prefs.model = e.target.value; savePrefs(); refreshAll({ skipSnodas: true }); });
+      document.getElementById("alertsBtn").addEventListener("click", openAlertsModal);
+      document.getElementById("closeAlertsBtn").addEventListener("click", closeAlertsModal);
+      document.getElementById("alertsBackdrop").addEventListener("click", (e) => { if (e.target.id === "alertsBackdrop") closeAlertsModal(); });
+      document.getElementById("placeAlertEnabled").addEventListener("change", syncAlertFieldsVisibility);
       document.getElementById("refreshBtn").addEventListener("click", () => refreshAll({ forceSnodas: true }));
       document.getElementById("addPlaceBtn").addEventListener("click", () => openPlaceModal(null));
 
@@ -2965,21 +3435,35 @@
         webcamInput.setCustomValidity("");
         if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
 
+        const rawSnow48 = parseFloat(document.getElementById("placeAlertSnow48").value);
+        const rawMinBase = parseFloat(document.getElementById("placeAlertMinBase").value);
+        const alertEnabled = document.getElementById("placeAlertEnabled").checked;
+        const alertRule = normalizeAlertRule({
+          enabled: alertEnabled,
+          minSnow48In: isImp() ? rawSnow48 : (Number.isFinite(rawSnow48) ? rawSnow48 / 2.54 : 6),
+          minBaseIn: isImp() ? rawMinBase : (Number.isFinite(rawMinBase) ? rawMinBase / 2.54 : 6),
+          baseSource: document.getElementById("placeAlertBaseSrc").value,
+          cooldownHours: parseInt(document.getElementById("placeAlertCooldown").value, 10)
+        });
+
         if (id) {
           const idx = state.places.findIndex(p => p.id === id);
           if (idx >= 0) {
             const prev = state.places[idx];
-            const next = { ...prev, id, name, note, lat, lon };
+            const next = { ...prev, id, name, note, lat, lon, alert: alertRule };
             if (webcamUrl) next.webcamUrl = webcamUrl;
             else delete next.webcamUrl;
             state.places[idx] = next;
           }
         } else {
-          const entry = { id: slugify(name), name, note, lat, lon };
+          const entry = { id: slugify(name), name, note, lat, lon, alert: alertRule };
           if (webcamUrl) entry.webcamUrl = webcamUrl;
           state.places.push(entry);
         }
         savePlaces();
+        if (alertRule.enabled && nativeBridge && typeof nativeBridge.requestNotificationPermission === "function") {
+          nativeBridge.requestNotificationPermission().catch(() => {});
+        }
         closePlaceModal();
         state.hasFitBounds = false;
         await refreshAll();
@@ -3018,6 +3502,7 @@
               if (p.reportKey && RESORT_SOURCES[p.reportKey]) entry.reportKey = p.reportKey;
               const wc = safeHttpUrl(p.webcamUrl);
               if (wc) entry.webcamUrl = wc;
+              if (p.alert && typeof p.alert === "object") entry.alert = normalizeAlertRule(p.alert);
               return entry;
             });
           if (!clean.length) throw new Error("No valid places found.");
@@ -3042,18 +3527,44 @@
       window.addEventListener("keydown", (e) => {
         if (e.key === "Escape") {
           if (document.getElementById("placeBackdrop").classList.contains("open")) closePlaceModal();
+          else if (document.getElementById("alertsBackdrop").classList.contains("open")) closeAlertsModal();
           else if (document.getElementById("detailBackdrop").classList.contains("open")) closeDetail();
         }
       });
 
-      // Boot — always render & fetch data first so a map error can never block the dashboard
-      renderAll();
-      refreshAll();
-      try {
-        initMap();
-      } catch (err) {
-        console.warn("Map failed to initialize:", err);
+      // Boot — hydrate from Android SharedPreferences when running inside Capacitor, then render & fetch
+      async function boot() {
+        if (nativeBridge && typeof nativeBridge.loadState === "function") {
+          try {
+            const st = await nativeBridge.loadState();
+            if (Array.isArray(st?.places) && st.places.length > 0) {
+              state.places = st.places;
+              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.places)); } catch {}
+            } else {
+              // First native launch: persist current/default places to SharedPreferences
+              await nativeBridge.savePlaces({ places: state.places }).catch(() => {});
+            }
+            if (st?.prefs && typeof st.prefs === "object") {
+              state.prefs = { unit: "imp", model: "best_match", view: "cards", sort: "custom", ...st.prefs };
+              try { localStorage.setItem(PREFS_KEY, JSON.stringify(state.prefs)); } catch {}
+            } else {
+              await nativeBridge.savePrefs({ prefs: state.prefs }).catch(() => {});
+            }
+            if (st?.alertStatus) state.alertStatus = st.alertStatus;
+          } catch (err) {
+            console.warn("Native loadState failed, using localStorage:", err);
+          }
+        }
+        renderAll();
+        refreshAll();
+        try {
+          initMap();
+        } catch (err) {
+          console.warn("Map failed to initialize:", err);
+        }
       }
+
+      boot();
     })();
   </script>
 </body>

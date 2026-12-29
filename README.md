@@ -22,7 +22,19 @@ Extracted from HuntGrid Snow's `Today` page (matched to Western / Finger Lakes /
 - **Bristol Mountain** (`42.7418, -77.4157`) — Ski Resort, Canandaigua, NY (live official lift/trail/status report; base depth if posted)
 - **Holiday Valley** (`42.2620, -78.6668`) — Ski Resort, Ellicottville, NY (live official reported base depth, past 24h, season total, lifts & trails)
 
-Saved places persist in your browser's `localStorage`, and you can **Export / Import Pins** as JSON to move them between devices.
+Saved places persist in your browser's `localStorage` (and in Android native `SharedPreferences` inside the APK, so clearing browser cookies never wipes them), and you can **Export / Import Pins** as JSON to move them between devices.
+
+## Per-Site Opt-In Snow Alerts
+Each saved site has its own **opt-in** snow alert (off by default) in **Edit Pin** or the **Alerts** panel:
+- Default compound rule: notify when **next 48h forecast > 6 in** **and** **current base ≥ 6 in** (adjustable per site in `in` or `cm`).
+- Choose which current base counts (`Best available`: Official Resort → SNODAS → Open-Meteo, or lock to a specific source).
+- Per-site cooldown (default 24 h) prevents repeat buzzes for the same storm.
+- Alerts are tagged if a rain-on-snow / warm freezing-level day falls inside the 48h window.
+
+## Android App (APK)
+The Android app wraps this exact UI with **Capacitor 7** plus a native **WorkManager** background alert checker (runs every 3 hours while connected), native `SharedPreferences` persistence, and native HTTPS fetching (no CORS issues on NOAA SNODAS or resort pages).
+- GitHub Actions automatically runs unit tests, builds `SnowBase-debug.apk`, and updates the **`android-latest`** GitHub Release on every push to `main`.
+- Download the latest APK from: `https://github.com/elliotmartin92/snow-app/releases/latest`
 
 ## Viewing Remotely (Free Static Hosting)
 Because there is no backend, any static host works over HTTPS (which also lets NOAA SNODAS return full CORS headers — `file://` blocks SNODAS due to `Origin: null`):
