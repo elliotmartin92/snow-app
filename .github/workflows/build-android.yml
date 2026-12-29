@@ -1,0 +1,78 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "manifest.webmanifest"
+      - "package.json"
+      - "package-lock.json"
+      - "capacitor.config.json"
+      - "scripts/**"
+      - "android/**"
+      - ".github/workflows/build-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Sync web assets into Android project
+        run: |
+          npm run sync:web
+          npx cap copy android
+
+      - name: Make gradlew executable
+        run: chmod +x android/gradlew
+
+      - name: Run unit tests & build debug APK
+        working-directory: android
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Stage APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk SnowBase-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnowBase-debug-apk
+          path: SnowBase-debug.apk
+          retention-days: 30
+
+      - name: Publish rolling GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="android-latest"
+          NOTES="Latest SnowBase Android debug build (${GITHUB_SHA::7}). Download and install SnowBase-debug.apk on Android (allow 'Install unknown apps' if prompted). Includes native SharedPreferences pin storage (survives browser cookie clears) and per-site opt-in background snow alerts (WorkManager, every 3h)."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" SnowBase-debug.apk --clobber
+            gh release edit "$TAG" --title "SnowBase Android (Latest)" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" SnowBase-debug.apk --title "SnowBase Android (Latest)" --notes "$NOTES" --latest
+          fi
