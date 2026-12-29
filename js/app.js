@@ -4,6 +4,8 @@
   const U = window.SnowBaseUnits;
   const M = window.SnowBaseMath;
   const A = window.SnowBaseAlerts;
+  const R = window.SnowBaseRoutesData || { zones: [], routes: [] };
+  const T = window.SnowBaseTours;
 
   const STORAGE_KEY = "snowbase_places_v1";
   const PREFS_KEY = "snowbase_prefs_v1";
@@ -120,6 +122,11 @@
     snodasStaleCount: 0,
     omCachedTs: null,
     openDetailId: null,
+    openTourId: null,
+    tourSamplesById: {},
+    tourZoneCollapsed: new Set(),
+    toursFilters: { query: "", zone: "", sortBy: "relief", onlyRoundTrip: false, minReliefFt: 0 },
+    toursZonesReady: false,
     lastUpdated: null,
     alertStatus: null,
     userLocation: loadGpsCache(),
@@ -127,6 +134,9 @@
     mapFullscreen: false,
     map: null,
     markersLayer: null,
+    toursLayer: null,
+    tourLayerById: new Map(),
+    highlightedTourId: null,
     probeMarker: null,
     snodasOverlay: null,
     radarOverlay: null,
@@ -227,6 +237,10 @@
     }
     if (document.getElementById("alertsBackdrop").classList.contains("open")) {
       closeAlertsModal(popFlag);
+      return true;
+    }
+    if (document.getElementById("tourDetailBackdrop").classList.contains("open")) {
+      closeTourDetail(popFlag);
       return true;
     }
     if (document.getElementById("detailBackdrop").classList.contains("open")) {
@@ -1167,6 +1181,8 @@
 
     grid.classList.toggle("hidden", state.prefs.view !== "cards");
     document.getElementById("tableWrap").classList.toggle("hidden", state.prefs.view !== "table");
+    document.getElementById("toursWrap").classList.toggle("hidden", state.prefs.view !== "tours");
+    document.getElementById("sortSelect").classList.toggle("hidden", state.prefs.view === "tours");
 
     grid.innerHTML = sorted.map(p => {
       const d = state.dataById[p.id];
@@ -2072,6 +2088,20 @@
     });
 
     state.markersLayer = L.layerGroup().addTo(map);
+    state.toursLayer = L.layerGroup();
+    if (document.getElementById("toggleTours")?.checked) state.toursLayer.addTo(map);
+    renderMapTourRoutes();
+
+    const updateToursOverlay = () => {
+      if (!state.toursLayer) return;
+      const enabled = document.getElementById("toggleTours")?.checked;
+      if (enabled) {
+        if (!map.hasLayer(state.toursLayer)) state.toursLayer.addTo(map);
+      } else {
+        if (map.hasLayer(state.toursLayer)) map.removeLayer(state.toursLayer);
+      }
+    };
+    document.getElementById("toggleTours")?.addEventListener("change", updateToursOverlay);
 
     let overlayTimer = null;
     const updateSnodasOverlay = () => {
@@ -2199,6 +2229,7 @@
     document.getElementById("unitMet").classList.toggle("active", !isImp());
     document.getElementById("viewCards").classList.toggle("active", state.prefs.view === "cards");
     document.getElementById("viewTable").classList.toggle("active", state.prefs.view === "table");
+    document.getElementById("viewTours").classList.toggle("active", state.prefs.view === "tours");
     document.getElementById("modelSelect").value = state.prefs.model;
     document.getElementById("sortSelect").value = state.prefs.sort;
     document.getElementById("rampMax").textContent = isImp() ? "20+ in" : "50+ cm";
@@ -2226,21 +2257,510 @@
     renderNwsBanner();
     renderKpis();
     renderPlaces();
+    renderTours();
     renderMapMarkers();
     updateAlertsBadge();
+  }
+
+  // ---- Ski Tour Routes ----
+  function getTourById(id) {
+    return (R.routes || []).find(r => r.id === Number(id)) || null;
+  }
+
+  function getTourLinkedPlace(route) {
+    if (!T || !route) return { place: null, distKm: null, isNear: false };
+    const found = T.findNearestPlace(route, state.places);
+    if (!found) return { place: null, distKm: null, isNear: false };
+    return {
+      place: found.place,
+      distKm: found.distKm,
+      isNear: T.isNearSavedPlace(route, T.NEAR_PLACE_MAX_KM, found.distKm)
+    };
+  }
+
+  function slopeColor(deg) {
+    if (deg < 12) return "#7ec8f2";
+    if (deg < 20) return "#56c596";
+    if (deg < 27) return "#f5a623";
+    return "#ef6f6c";
+  }
+
+  function renderTourElevationChart(route) {
+    const prof = route?.profile || [];
+    if (prof.length < 2) return `<div class="meta-line">Elevation profile unavailable.</div>`;
+    const W = 820, H = 165;
+    const pad = { top: 18, right: 20, bottom: 28, left: 56 };
+    const iw = W - pad.left - pad.right;
+    const ih = H - pad.top - pad.bottom;
+
+    const maxDistKm = Math.max(0.05, prof[prof.length - 1][0]);
+    const eles = prof.map(p => elevNumFromM(p[1]));
+    const minE = Math.min(...eles);
+    const maxE = Math.max(...eles);
+    const ePad = Math.max(isImp() ? 60 : 20, (maxE - minE) * 0.1);
+    const lo = Math.max(0, minE - ePad);
+    const hi = maxE + ePad;
+    const span = Math.max(10, hi - lo);
+
+    const xOf = km => pad.left + (km / maxDistKm) * iw;
+    const yOf = e => pad.top + ih - ((e - lo) / span) * ih;
+
+    const areaPts = [
+      `${xOf(prof[0][0]).toFixed(1)},${(pad.top + ih).toFixed(1)}`,
+      ...prof.map((p, i) => `${xOf(p[0]).toFixed(1)},${yOf(eles[i]).toFixed(1)}`),
+      `${xOf(prof[prof.length - 1][0]).toFixed(1)},${(pad.top + ih).toFixed(1)}`
+    ].join(" ");
+
+    let segs = "";
+    for (let i = 0; i < prof.length - 1; i++) {
+      const col = slopeColor(prof[i + 1][2] ?? prof[i][2] ?? 0);
+      segs += `<line x1="${xOf(prof[i][0]).toFixed(1)}" y1="${yOf(eles[i]).toFixed(1)}" x2="${xOf(prof[i + 1][0]).toFixed(1)}" y2="${yOf(eles[i + 1]).toFixed(1)}" stroke="${col}" stroke-width="3" stroke-linecap="round"><title>${isImp() ? (prof[i + 1][0] * 0.621371).toFixed(2) + " mi" : prof[i + 1][0].toFixed(2) + " km"} · ${Math.round(eles[i + 1]).toLocaleString()} ${elevUnit()} · ${prof[i + 1][2]}°</title></line>`;
+    }
+
+    const ticks = 4;
+    let xTicks = "";
+    for (let i = 0; i <= ticks; i++) {
+      const km = (maxDistKm * i) / ticks;
+      const lbl = isImp() ? `${(km * 0.621371).toFixed(1)} mi` : `${km.toFixed(1)} km`;
+      xTicks += `<text x="${xOf(km).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#98aec0">${lbl}</text>`;
+    }
+
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Route elevation and slope profile">
+      <line x1="${pad.left}" y1="${pad.top}" x2="${W - pad.right}" y2="${pad.top}" stroke="#1e2e3b"/>
+      <line x1="${pad.left}" y1="${pad.top + ih}" x2="${W - pad.right}" y2="${pad.top + ih}" stroke="#1e2e3b"/>
+      <text x="${pad.left - 8}" y="${pad.top + 4}" text-anchor="end" font-size="10" fill="#6f8699">${Math.round(hi).toLocaleString()}</text>
+      <text x="${pad.left - 8}" y="${pad.top + ih + 4}" text-anchor="end" font-size="10" fill="#6f8699">${Math.round(lo).toLocaleString()}</text>
+      <text x="${pad.left - 8}" y="${pad.top - 5}" text-anchor="end" font-size="9.5" fill="#98aec0">${elevUnit()}</text>
+      <polygon points="${areaPts}" fill="rgba(75,170,226,0.12)"/>
+      ${segs}
+      ${xTicks}
+    </svg>`;
+  }
+
+  function renderTourFreezeBandChart(om, route) {
+    const days = om?.days || [];
+    if (!days.length || !route) return `<div class="meta-line">Load live forecast data to compare freezing level against this route's elevation band.</div>`;
+    const W = 820, H = 155;
+    const pad = { top: 18, right: 20, bottom: 26, left: 56 };
+    const iw = W - pad.left - pad.right;
+    const ih = H - pad.top - pad.bottom;
+
+    const minE = elevNumFromM(route.minEleM);
+    const maxE = elevNumFromM(route.maxEleM);
+    const avgs = days.map(d => elevNumFromM(d.avgFreezeM));
+    const allVals = [minE, maxE, ...avgs.filter(v => v != null)];
+    const minV = Math.max(0, Math.min(...allVals) - (isImp() ? 450 : 140));
+    const maxV = Math.max(...allVals) + (isImp() ? 650 : 200);
+    const range = Math.max(100, maxV - minV);
+    const yOf = v => pad.top + ih - ((v - minV) / range) * ih;
+    const slotW = iw / days.length;
+
+    const yTop = yOf(maxE);
+    const yBot = yOf(minE);
+    const bandH = Math.max(4, yBot - yTop);
+
+    const pts = days.map((d, i) => avgs[i] == null ? null : ({
+      x: pad.left + i * slotW + slotW / 2,
+      y: yOf(avgs[i]),
+      v: avgs[i],
+      rawM: d.avgFreezeM,
+      date: d.date
+    })).filter(Boolean);
+    const path = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    const dots = pts.map(p => {
+      const band = T.evaluateFreezeBand(p.rawM, route.minEleM, route.maxEleM);
+      const col = band === "all_rain" ? "#ef6f6c" : (band === "mixed" ? "#f5a623" : "#7ec8f2");
+      const tag = band === "all_rain" ? "above summit (thaw/rain)" : (band === "mixed" ? "inside route band (mixed)" : "below base (all snow)");
+      return `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.8" fill="${col}"><title>${esc(U.fmtDayShort(p.date))}: avg freeze ${Math.round(p.v).toLocaleString()} ${elevUnit()} — ${tag}</title></circle>`;
+    }).join("");
+    const xLbls = days.map((d, i) => `<text x="${(pad.left + i * slotW + slotW / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#98aec0">${esc(U.fmtDayShort(d.date))}</text>`).join("");
+
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="10-day freezing level vs route elevation band">
+      <line x1="${pad.left}" y1="${pad.top}" x2="${W - pad.right}" y2="${pad.top}" stroke="#1e2e3b"/>
+      <line x1="${pad.left}" y1="${pad.top + ih}" x2="${W - pad.right}" y2="${pad.top + ih}" stroke="#1e2e3b"/>
+      <rect x="${pad.left}" y="${yTop.toFixed(1)}" width="${iw}" height="${bandH.toFixed(1)}" fill="rgba(86,197,150,0.18)" stroke="rgba(86,197,150,0.55)" stroke-dasharray="4 3"/>
+      <text x="${W - pad.right - 4}" y="${Math.max(pad.top + 10, yTop - 4).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#56c596">Route band: ${Math.round(minE).toLocaleString()}–${Math.round(maxE).toLocaleString()} ${elevUnit()}</text>
+      <text x="${pad.left - 8}" y="${pad.top + 4}" text-anchor="end" font-size="10" fill="#6f8699">${Math.round(maxV).toLocaleString()}</text>
+      <text x="${pad.left - 8}" y="${pad.top + ih + 4}" text-anchor="end" font-size="10" fill="#6f8699">${Math.round(minV).toLocaleString()}</text>
+      <path d="${path}" fill="none" stroke="#b9a4ff" stroke-width="2.2" stroke-linejoin="round"/>
+      ${dots}
+      ${xLbls}
+    </svg>`;
+  }
+
+  function renderTours() {
+    const wrap = document.getElementById("toursWrap");
+    if (!wrap || !T) return;
+
+    // Populate zone selector once
+    const zoneSel = document.getElementById("toursZone");
+    if (zoneSel && !state.toursZonesReady) {
+      const opts = [`<option value="">All Zones (${(R.routes || []).length})</option>`];
+      for (const z of (R.zones || [])) {
+        opts.push(`<option value="${esc(z.name)}">${esc(z.name)} (${z.routeCount})</option>`);
+      }
+      zoneSel.innerHTML = opts.join("");
+      state.toursZonesReady = true;
+    }
+
+    const minReliefM = state.toursFilters.minReliefFt * 0.3048;
+    const minLbl = document.getElementById("toursMinReliefLbl");
+    if (minLbl) {
+      minLbl.textContent = isImp()
+        ? `${state.toursFilters.minReliefFt} ft`
+        : `${Math.round(minReliefM)} m`;
+    }
+
+    const filtered = T.filterAndSortRoutes(R.routes || [], {
+      query: state.toursFilters.query,
+      zone: state.toursFilters.zone,
+      sortBy: state.toursFilters.sortBy,
+      onlyRoundTrip: state.toursFilters.onlyRoundTrip,
+      minReliefM
+    });
+    const groups = T.groupRoutesByZone(filtered, R.zones || []);
+
+    const summary = document.getElementById("toursSummary");
+    if (summary) {
+      summary.textContent = `Showing ${filtered.length} of ${(R.routes || []).length} curated routes across ${groups.length} zones (DEM-enriched · duplicate variants removed)`;
+    }
+
+    const list = document.getElementById("toursList");
+    if (!list) return;
+    if (!groups.length) {
+      list.innerHTML = `<div class="tours-zone" style="padding:18px; text-align:center; color:var(--muted);">No tour routes match your filters.</div>`;
+      return;
+    }
+
+    list.innerHTML = groups.map(g => {
+      const collapsed = state.tourZoneCollapsed.has(g.name);
+      const maxRelM = Math.max(...g.routes.map(r => r.reliefM || 0));
+      const cards = collapsed ? "" : `<div class="tours-zone-grid">${g.routes.map(r => {
+        const ctx = T.routeBaseContext(r);
+        const link = getTourLinkedPlace(r);
+        const ld = link.isNear && link.place ? state.dataById[link.place.id] : null;
+        const sampled = state.tourSamplesById[r.id];
+
+        let liveHtml = `<span style="color:#6f8699;">${link.place ? `${esc(distFromKm(link.distKm))} from ${esc(link.place.name)}` : "Standalone"} · tap to sample</span>`;
+        if (sampled?.snodas?.range) {
+          const rg = sampled.snodas.range;
+          const rngTxt = rg.sameValue
+            ? depthFromM(rg.maxM, 1)
+            : `${depthFromM(rg.minM, 1)}–${depthFromM(rg.maxM, 1)}`;
+          liveHtml = `<span style="color:var(--snow);"><strong>Sampled: ${esc(rngTxt)}</strong></span>`;
+        } else if (ld) {
+          const baseM = ld.snodas?.depthM ?? ld.om?.current?.snowDepthM ?? null;
+          const todayFreezeM = ld.om?.days?.[0]?.avgFreezeM ?? null;
+          const band = T.evaluateFreezeBand(todayFreezeM, r.minEleM, r.maxEleM);
+          const bandBadge = band === "all_rain"
+            ? `<span class="pill pill-rain">Thaw/rain</span>`
+            : (band === "mixed" ? `<span class="pill pill-warn">Mixed band</span>` : "");
+          liveHtml = `<span>${esc(link.place.name)}: <strong style="color:var(--snow);">${baseM != null ? esc(depthFromM(baseM, 1)) : "—"}</strong> · +${esc(snowFromCm(ld.om?.snow48Cm ?? 0))}/48h</span>${bandBadge}`;
+        }
+
+        const badges = [
+          r.roundTrip ? `<span class="pill pill-ok">RT</span>` : `<span class="pill pill-muted">1-way</span>`,
+          r.aspectLabel ? `<span class="pill pill-muted">${esc(r.aspectLabel)}</span>` : "",
+          ctx.pitchTone === "warn" || ctx.pitchTone === "alert" ? `<span class="pill pill-warn">${esc(ctx.pitchLabel)}</span>` : "",
+          ...(r.flags || []).filter(fl => !fl.startsWith("one-way")).map(fl => `<span class="pill pill-muted">${esc(fl)}</span>`)
+        ].filter(Boolean).join("");
+
+        const distTxt = isImp() ? `${r.distanceMi.toFixed(2)} mi` : `${r.distanceKm.toFixed(2)} km`;
+        return `<article class="tour-card" data-tour-id="${r.id}">
+          <div class="tour-card-top">
+            <div class="tour-card-name">${esc(r.name)}</div>
+            <div class="tour-card-relief">${esc(elevFromM(r.reliefM))}</div>
+          </div>
+          <div class="tour-card-stats">${esc(distTxt)} · ${Math.round(elevNumFromM(r.minEleM)).toLocaleString()}–${Math.round(elevNumFromM(r.maxEleM)).toLocaleString()} ${elevUnit()} · p90 ${r.p90SlopeDeg}°</div>
+          <div class="tour-badges">${badges}</div>
+          <div class="tour-card-link">${liveHtml}</div>
+        </article>`;
+      }).join("")}</div>`;
+
+      return `<div class="tours-zone">
+        <div class="tours-zone-head" data-zone-toggle="${esc(g.name)}">
+          <span class="tours-swatch" style="background:${esc(g.color)}"></span>
+          <span class="tours-zone-title">${esc(g.name)}</span>
+          <span class="tours-zone-meta">${g.routes.length} ${g.routes.length === 1 ? "route" : "routes"} · max ${esc(elevFromM(maxRelM))} ${collapsed ? "▸" : "▾"}</span>
+        </div>
+        ${cards}
+      </div>`;
+    }).join("");
+
+    list.querySelectorAll("[data-zone-toggle]").forEach(el => {
+      el.addEventListener("click", () => {
+        const name = el.dataset.zoneToggle;
+        if (state.tourZoneCollapsed.has(name)) state.tourZoneCollapsed.delete(name);
+        else state.tourZoneCollapsed.add(name);
+        renderTours();
+      });
+    });
+    list.querySelectorAll("[data-tour-id]").forEach(el => {
+      el.addEventListener("click", () => openTourDetail(Number(el.dataset.tourId)));
+    });
+  }
+
+  function renderMapTourRoutes() {
+    if (!state.map || !state.toursLayer) return;
+    state.toursLayer.clearLayers();
+    state.tourLayerById.clear();
+
+    for (const r of (R.routes || [])) {
+      const lls = (r.latlngs || []).map(p => [p[0], p[1]]);
+      if (lls.length < 2) continue;
+      const halo = L.polyline(lls, { color: "#091119", weight: 5, opacity: 0.65 });
+      const line = L.polyline(lls, { color: r.zoneColor || "#4baae2", weight: 2.8, opacity: 0.92 });
+      const grp = L.featureGroup([halo, line]).addTo(state.toursLayer);
+      const distTxt = isImp() ? `${r.distanceMi.toFixed(2)} mi` : `${r.distanceKm.toFixed(2)} km`;
+      const tip = `${r.name} (${elevFromM(r.reliefM)} · ${distTxt} · p90 ${r.p90SlopeDeg}°)`;
+      line.bindTooltip(tip, { sticky: true });
+      line.on("click", (e) => {
+        L.DomEvent.stopPropagation(e);
+        openTourDetail(r.id);
+      });
+      state.tourLayerById.set(r.id, { grp, halo, line, route: r });
+    }
+  }
+
+  function focusTourOnMap(routeId) {
+    const route = getTourById(routeId);
+    if (!route || !state.map) return;
+    const toggle = document.getElementById("toggleTours");
+    if (toggle && !toggle.checked) {
+      toggle.checked = true;
+      if (state.toursLayer && !state.map.hasLayer(state.toursLayer)) state.toursLayer.addTo(state.map);
+    }
+    if (state.highlightedTourId && state.tourLayerById.has(state.highlightedTourId)) {
+      const prev = state.tourLayerById.get(state.highlightedTourId);
+      prev.halo.setStyle({ color: "#091119", weight: 5, opacity: 0.65 });
+      prev.line.setStyle({ color: prev.route.zoneColor || "#4baae2", weight: 2.8 });
+    }
+    state.highlightedTourId = route.id;
+    const entry = state.tourLayerById.get(route.id);
+    if (entry) {
+      entry.halo.setStyle({ color: "#4baae2", weight: 9, opacity: 0.85 });
+      entry.line.setStyle({ color: "#ffffff", weight: 3.6 });
+      entry.grp.bringToFront();
+      closeTourDetail();
+      document.getElementById("mapCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(() => {
+        state.map.invalidateSize();
+        state.map.fitBounds(entry.grp.getBounds().pad(0.35), { maxZoom: 14 });
+      }, 150);
+    }
+  }
+
+  async function sampleTourSnodas(routeId, { force = false } = {}) {
+    const route = getTourById(routeId);
+    if (!route || !T) return;
+    const plan = T.getSnodasSamplePoints(route);
+    const link = getTourLinkedPlace(route);
+    const needOm = !link.isNear;
+
+    state.tourSamplesById[routeId] = {
+      ...(state.tourSamplesById[routeId] || {}),
+      loading: true,
+      error: null
+    };
+    if (state.openTourId === routeId) renderTourDetailBody(route);
+
+    try {
+      const snodasPromises = plan.points.map(async pt => {
+        const sn = await fetchSnodasPoint(pt.lat, pt.lon, { force })
+          .catch(() => getCachedSnodas(pt.lat, pt.lon, { allowStale: true }) || { depthM: null, sweMm: null, validTime: null });
+        return { ...pt, snodas: sn };
+      });
+      const omPromise = needOm
+        ? fetchOpenMeteoBatch([{ lat: 0.5 * (route.basePt[0] + route.topPt[0]), lon: 0.5 * (route.basePt[1] + route.topPt[1]) }], state.prefs.model)
+            .then(arr => processOmPayload(arr[0], state.prefs.model))
+            .catch(() => null)
+        : Promise.resolve(null);
+
+      const [samples, remoteOm] = await Promise.all([Promise.all(snodasPromises), omPromise]);
+      const baseSample = samples.find(s => s.key === "base") || samples[0] || null;
+      const topSample = samples.find(s => s.key === "top") || samples[0] || null;
+      const range = T.snodasRangeSummary(baseSample?.snodas?.depthM, topSample?.snodas?.depthM);
+
+      state.tourSamplesById[routeId] = {
+        loading: false,
+        error: null,
+        ts: Date.now(),
+        snodas: { multiPixel: plan.multiPixel, spanKm: plan.spanKm, samples, range },
+        om: remoteOm || state.tourSamplesById[routeId]?.om || null
+      };
+    } catch (err) {
+      state.tourSamplesById[routeId] = {
+        ...(state.tourSamplesById[routeId] || {}),
+        loading: false,
+        error: err?.message || String(err)
+      };
+    }
+
+    renderTours();
+    if (state.openTourId === routeId) renderTourDetailBody(route);
+  }
+
+  function renderTourDetailBody(route) {
+    const body = document.getElementById("tourDetailBody");
+    if (!body || !route || !T) return;
+
+    const ctx = T.routeBaseContext(route);
+    const link = getTourLinkedPlace(route);
+    const linkedData = link.isNear && link.place ? state.dataById[link.place.id] : null;
+    const sampled = state.tourSamplesById[route.id];
+    const om = linkedData?.om || sampled?.om || null;
+    const plan = T.getSnodasSamplePoints(route);
+    const distTxt = isImp() ? `${route.distanceMi.toFixed(2)} mi` : `${route.distanceKm.toFixed(2)} km`;
+
+    // Sampled SNODAS readout
+    let sampleContent = "";
+    if (sampled?.loading) {
+      sampleContent = `<div class="meta-line">Sampling NOAA SNODAS (~1 km)${!link.isNear ? " &amp; Open-Meteo forecast" : ""}…</div>`;
+    } else if (sampled?.snodas?.samples?.length) {
+      const rg = sampled.snodas.range;
+      const cells = sampled.snodas.samples.map(s => {
+        const sn = s.snodas;
+        const val = sn?.depthM != null ? depthFromM(sn.depthM, 1) : "—";
+        const swe = sn?.sweMm != null ? ` · SWE ${precipFromMm(sn.sweMm)}` : "";
+        const staleTag = sn?.stale ? " · stale" : "";
+        return `<div class="tour-metric">
+          <div class="k">${esc(s.label)} (${Math.round(elevNumFromM(s.eleM)).toLocaleString()} ${elevUnit()})</div>
+          <div class="v">${esc(val)}</div>
+          <div class="meta-line">${esc(swe.replace(/^ · /, "") || "NOAA SNODAS")}${staleTag}</div>
+        </div>`;
+      }).join("");
+      const deltaTxt = rg && sampled.snodas.multiPixel
+        ? (rg.sameValue
+          ? `<div class="meta-line">Base and top read essentially the same depth across this ${esc(distFromKm(plan.spanKm))} span.</div>`
+          : `<div class="meta-line">Top vs. base difference: <strong>${rg.deltaM >= 0 ? "+" : ""}${esc(depthFromM(rg.deltaM, 1))}</strong> (${esc(distFromKm(plan.spanKm))} span).</div>`)
+        : `<div class="meta-line">Compact route (${esc(distFromKm(plan.spanKm))} base-to-top span) falls within ~1 SNODAS grid cell (~1 km).</div>`;
+      sampleContent = `<div class="tour-sample-grid">${cells}</div>${deltaTxt}`;
+    } else if (linkedData?.snodas?.depthM != null) {
+      sampleContent = `<div class="meta-line">Showing nearest pin <strong>${esc(link.place.name)}</strong> (${esc(distFromKm(link.distKm))}): <strong>${esc(depthFromM(linkedData.snodas.depthM, 1))}</strong> SNODAS · +${esc(snowFromCm(linkedData.om?.snow48Cm ?? 0))} next 48h.</div>`;
+    } else {
+      sampleContent = `<div class="meta-line">${link.isNear ? "Click Sample to check SNODAS right on the route." : `Far from saved pins (${link.place ? `${esc(distFromKm(link.distKm))} from ${esc(link.place.name)}` : "standalone"}) — click Sample to fetch live SNODAS &amp; 10-day freezing level for this route.`}</div>`;
+    }
+
+    const sampleBtnLbl = sampled?.loading
+      ? "Sampling…"
+      : (plan.multiPixel ? "Sample Base vs. Top" : "Sample Route SNODAS");
+
+    const freezeChartHtml = om
+      ? `<div class="panel">
+          <h3>Freezing Level vs. Route Elevation Band</h3>
+          <div class="meta-line" style="margin-bottom:6px;">Shaded band covers ${Math.round(elevNumFromM(route.minEleM)).toLocaleString()}–${Math.round(elevNumFromM(route.maxEleM)).toLocaleString()} ${elevUnit()}. Dots: blue = all snow, amber = mixed mid-route, coral = above top.</div>
+          ${renderTourFreezeBandChart(om, route)}
+          ${linkedData ? `<div class="meta-line" style="margin-top:4px;">Forecast source: ${esc(link.place.name)} (${esc(distFromKm(link.distKm))} away) · ${esc(MODEL_META[state.prefs.model]?.label || state.prefs.model)}</div>` : `<div class="meta-line" style="margin-top:4px;">Forecast source: route midpoint · ${esc(MODEL_META[state.prefs.model]?.label || state.prefs.model)}</div>`}
+        </div>`
+      : `<div class="panel">
+          <h3>Freezing Level vs. Route Elevation Band</h3>
+          <div class="meta-line">No linked forecast loaded yet. Click <strong>${esc(sampleBtnLbl)}</strong> above to load live 10-day freezing level for this route.</div>
+        </div>`;
+
+    const flagsHtml = (route.flags || []).map(fl => `<span class="pill pill-muted">${esc(fl)}</span>`).join(" ");
+    const skimomapLink = route.url
+      ? `<a href="${esc(safeHttpUrl(route.url) || "#")}" target="_blank" rel="noopener" class="btn btn-sm">Open on Skimomap ↗</a>`
+      : "";
+
+    body.innerHTML = `
+      <div class="tour-metrics">
+        <div class="tour-metric"><div class="k">Relief</div><div class="v">${esc(elevFromM(route.reliefM))}</div><div class="meta-line">+${esc(elevFromM(route.vertGainM))} / -${esc(elevFromM(route.vertLossM))}</div></div>
+        <div class="tour-metric"><div class="k">Elevation Band</div><div class="v">${Math.round(elevNumFromM(route.minEleM)).toLocaleString()}–${Math.round(elevNumFromM(route.maxEleM)).toLocaleString()} ${elevUnit()}</div><div class="meta-line">DEM-enriched (${esc(route.elevSource.toUpperCase())})</div></div>
+        <div class="tour-metric"><div class="k">Distance</div><div class="v">${esc(distTxt)}</div><div class="meta-line">${route.roundTrip ? "Round trip" : "One-way / open"} · ${route.points} pts</div></div>
+        <div class="tour-metric"><div class="k">Slope (p90 / Max)</div><div class="v">${route.p90SlopeDeg}° / ${route.maxSlopeDeg}°</div><div class="meta-line">Avg ${route.avgSlopeDeg}° · Aspect ${esc(ctx.aspectLabel)}</div></div>
+      </div>
+
+      <div class="tour-sample-box">
+        <div class="tour-sample-row">
+          <div>
+            <strong>Base Depth (NOAA SNODAS ~1 km)</strong>
+            <div class="meta-line">${plan.multiPixel ? `Base-to-top span is ${esc(distFromKm(plan.spanKm))} — worth comparing base vs. summit.` : `Base-to-top span is ${esc(distFromKm(plan.spanKm))} — fits in ~1 SNODAS cell.`}</div>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" id="tourSampleBtn" ${sampled?.loading ? "disabled" : ""}>${esc(sampleBtnLbl)}</button>
+        </div>
+        ${sampleContent}
+        ${sampled?.error ? `<div class="meta-line" style="color:var(--rain);">Sample error: ${esc(sampled.error)}</div>` : ""}
+      </div>
+
+      <div class="panel">
+        <h3>Elevation &amp; Slope Profile</h3>
+        <div class="legend-inline" style="margin-bottom:6px;">
+          <span><i class="dot" style="background:#7ec8f2"></i>&lt;12°</span>
+          <span><i class="dot" style="background:#56c596"></i>12–20°</span>
+          <span><i class="dot" style="background:#f5a623"></i>20–27°</span>
+          <span><i class="dot" style="background:#ef6f6c"></i>27°+</span>
+        </div>
+        ${renderTourElevationChart(route)}
+      </div>
+
+      ${freezeChartHtml}
+
+      <div class="tour-context-grid">
+        <div class="tour-context-item"><strong>Pitch &amp; Cover Context (${esc(ctx.pitchLabel)}):</strong> ${esc(ctx.coverNote)}</div>
+        <div class="tour-context-item"><strong>Aspect &amp; Retention (${esc(ctx.aspectLabel)}):</strong> ${esc(ctx.aspectNote)}</div>
+      </div>
+
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <div class="tour-badges">${flagsHtml}</div>
+        ${skimomapLink}
+      </div>
+    `;
+
+    document.getElementById("tourSampleBtn")?.addEventListener("click", () => sampleTourSnodas(route.id, { force: true }));
+  }
+
+  function openTourDetail(routeId) {
+    const route = getTourById(routeId);
+    if (!route) return;
+    state.openTourId = route.id;
+    document.getElementById("tourDetailTitle").textContent = route.name;
+    document.getElementById("tourDetailSubtitle").textContent = `${route.zone} · ${route.roundTrip ? "Round trip" : "One-way"} · ${route.aspectLabel ? `${route.aspectLabel}-facing` : ""}`;
+    renderTourDetailBody(route);
+    const backdrop = document.getElementById("tourDetailBackdrop");
+    const wasOpen = backdrop.classList.contains("open");
+    backdrop.classList.add("open");
+    if (!wasOpen) pushOverlayHistory("tourDetail");
+
+    // Auto-fetch once for routes far from any saved pin so freezing-level chart populates
+    const link = getTourLinkedPlace(route);
+    if (!link.isNear && !state.tourSamplesById[route.id]) {
+      sampleTourSnodas(route.id);
+    }
+  }
+
+  function closeTourDetail({ fromPop = false } = {}) {
+    const backdrop = document.getElementById("tourDetailBackdrop");
+    const wasOpen = backdrop.classList.contains("open");
+    backdrop.classList.remove("open");
+    state.openTourId = null;
+    if (wasOpen && !fromPop) popOverlayHistory();
   }
 
   // Wire events
   document.getElementById("unitImp").addEventListener("click", () => {
     state.prefs.unit = "imp"; savePrefs(); renderAll();
     if (state.openDetailId) openDetail(state.openDetailId, true);
+    if (state.openTourId) renderTourDetailBody(getTourById(state.openTourId));
+    renderMapTourRoutes();
   });
   document.getElementById("unitMet").addEventListener("click", () => {
     state.prefs.unit = "met"; savePrefs(); renderAll();
     if (state.openDetailId) openDetail(state.openDetailId, true);
+    if (state.openTourId) renderTourDetailBody(getTourById(state.openTourId));
+    renderMapTourRoutes();
   });
   document.getElementById("viewCards").addEventListener("click", () => { state.prefs.view = "cards"; savePrefs(); renderAll(); });
   document.getElementById("viewTable").addEventListener("click", () => { state.prefs.view = "table"; savePrefs(); renderAll(); });
+  document.getElementById("viewTours").addEventListener("click", () => { state.prefs.view = "tours"; savePrefs(); renderAll(); });
+
+  document.getElementById("toursSearch").addEventListener("input", (e) => { state.toursFilters.query = e.target.value; renderTours(); });
+  document.getElementById("toursZone").addEventListener("change", (e) => { state.toursFilters.zone = e.target.value; renderTours(); });
+  document.getElementById("toursSort").addEventListener("change", (e) => { state.toursFilters.sortBy = e.target.value; renderTours(); });
+  document.getElementById("toursOnlyRT").addEventListener("change", (e) => { state.toursFilters.onlyRoundTrip = e.target.checked; renderTours(); });
+  document.getElementById("toursMinRelief").addEventListener("input", (e) => { state.toursFilters.minReliefFt = Number(e.target.value) || 0; renderTours(); });
+  document.getElementById("closeTourDetailBtn").addEventListener("click", () => closeTourDetail());
+  document.getElementById("tourDetailBackdrop").addEventListener("click", (e) => { if (e.target.id === "tourDetailBackdrop") closeTourDetail(); });
+  document.getElementById("tourShowOnMapBtn").addEventListener("click", () => { if (state.openTourId) focusTourOnMap(state.openTourId); });
 
   document.getElementById("sortSelect").addEventListener("change", async (e) => {
     state.prefs.sort = e.target.value;
@@ -2420,6 +2940,7 @@
     if (e.key === "Escape") {
       if (document.getElementById("placeBackdrop").classList.contains("open")) closePlaceModal();
       else if (document.getElementById("alertsBackdrop").classList.contains("open")) closeAlertsModal();
+      else if (document.getElementById("tourDetailBackdrop").classList.contains("open")) closeTourDetail();
       else if (document.getElementById("detailBackdrop").classList.contains("open")) closeDetail();
       else if (state.mapFullscreen) setMapFullscreen(false);
     }

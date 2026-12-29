@@ -1228,9 +1228,74 @@
     }
     .pin-label::before { display: none; }
 
+    /* Tours Tab */
+    .tours-wrap { display: flex; flex-direction: column; gap: 12px; margin-bottom: 18px; }
+    .tours-filters {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+      padding: 10px 12px; background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .tours-search {
+      flex: 1 1 190px; min-width: 150px; background: var(--bg-2); color: var(--snow);
+      border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; font-size: 13px;
+    }
+    .tours-search:focus { outline: none; border-color: var(--accent); }
+    .tours-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+    .tours-range { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+    .tours-range input[type="range"] { width: 88px; accent-color: var(--accent); }
+    .tours-zone { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .tours-zone-head {
+      display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+      background: var(--surface-2); border-bottom: 1px solid var(--border); cursor: pointer; user-select: none;
+    }
+    .tours-zone-head:hover { background: var(--surface-3); }
+    .tours-swatch { width: 11px; height: 11px; border-radius: 3px; flex-shrink: 0; }
+    .tours-zone-title { font-weight: 700; font-size: 14px; color: var(--snow); flex: 1; }
+    .tours-zone-meta { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .tours-zone-grid {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px; padding: 10px 12px;
+    }
+    .tour-card {
+      background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 11px; cursor: pointer; display: flex; flex-direction: column; gap: 6px;
+      transition: border-color 0.14s, background 0.14s;
+    }
+    .tour-card:hover { border-color: var(--accent); background: #142230; }
+    .tour-card-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .tour-card-name { font-weight: 700; font-size: 13.5px; color: var(--snow); }
+    .tour-card-relief { font-weight: 700; font-size: 13px; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tour-card-stats { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .tour-card-link { font-size: 11.5px; color: #9fc0d8; display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .tour-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+    .pill-muted { background: rgba(111, 134, 153, 0.16); border: 1px solid rgba(111, 134, 153, 0.35); color: #b8cedf; }
+    .tour-metrics {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+    }
+    .tour-metric {
+      background: var(--bg-2); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px;
+    }
+    .tour-metric .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .tour-metric .v { font-size: 1.05rem; font-weight: 700; color: var(--snow); margin-top: 2px; font-variant-numeric: tabular-nums; }
+    .tour-sample-box {
+      background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .tour-sample-row {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    }
+    .tour-sample-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .tour-context-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .tour-context-item {
+      background: var(--bg-2); border: 1px solid var(--border); border-radius: 9px; padding: 9px 11px;
+      font-size: 12.5px; color: #c7dbe9; line-height: 1.38;
+    }
+    .tour-context-item strong { color: var(--snow); }
+
     /* Responsive */
     @media (max-width: 1040px) {
       .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tours-zone-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .model-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
 
@@ -1238,6 +1303,9 @@
       .wrap { padding: 10px 10px 42px; }
       .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .cards { grid-template-columns: minmax(0, 1fr); }
+      .tours-zone-grid { grid-template-columns: minmax(0, 1fr); }
+      .tour-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .tour-sample-grid, .tour-context-grid { grid-template-columns: minmax(0, 1fr); }
       .model-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .resort-panel-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       #map { height: 320px; }
@@ -1328,6 +1396,7 @@
         <div class="ctrl-group" role="group" aria-label="View mode">
           <button type="button" class="seg-btn active" id="viewCards">Cards</button>
           <button type="button" class="seg-btn" id="viewTable">Compare Table</button>
+          <button type="button" class="seg-btn" id="viewTours">Tours</button>
         </div>
         <select id="sortSelect" class="ctrl-select" aria-label="Sort locations">
           <option value="custom">Sort: Saved Order</option>
@@ -1368,6 +1437,34 @@
       </table>
     </section>
 
+    <!-- Tours View -->
+    <section id="toursWrap" class="tours-wrap hidden" aria-label="Ski tour routes">
+      <div class="tours-filters">
+        <input type="search" id="toursSearch" class="tours-search" placeholder="Search tour routes, zones, or aspect…" aria-label="Search tour routes">
+        <select id="toursZone" class="ctrl-select" aria-label="Filter by zone">
+          <option value="">All Zones</option>
+        </select>
+        <select id="toursSort" class="ctrl-select" aria-label="Sort tour routes">
+          <option value="relief">Sort: Relief ↓</option>
+          <option value="elev">Sort: Peak Elev ↓</option>
+          <option value="slope">Sort: Steepness (p90) ↓</option>
+          <option value="dist">Sort: Distance ↓</option>
+          <option value="name">Sort: Name A–Z</option>
+        </select>
+        <label class="tours-check">
+          <input type="checkbox" id="toursOnlyRT">
+          Round-trip only
+        </label>
+        <label class="tours-range">
+          Min relief:
+          <input type="range" id="toursMinRelief" min="0" max="1000" step="50" value="0">
+          <span id="toursMinReliefLbl">0 ft</span>
+        </label>
+      </div>
+      <div id="toursSummary" class="meta-line"></div>
+      <div id="toursList" style="display:flex; flex-direction:column; gap:10px;"></div>
+    </section>
+
     <!-- Interactive Map -->
     <section id="mapCard" class="map-card" aria-label="Interactive snow map">
       <div class="map-head">
@@ -1382,6 +1479,10 @@
           <label class="btn btn-sm" style="gap:6px; cursor:pointer;">
             <input type="checkbox" id="toggleRadar">
             Live Radar (NEXRAD)
+          </label>
+          <label class="btn btn-sm" style="gap:6px; cursor:pointer;">
+            <input type="checkbox" id="toggleTours" checked>
+            Tour Routes
           </label>
           <div class="ctrl-group" role="group" aria-label="Basemap">
             <button type="button" class="seg-btn active" id="baseDark">Dark</button>
@@ -1535,12 +1636,31 @@
     </div>
   </div>
 
+  <!-- Tour Route Detail Modal -->
+  <div id="tourDetailBackdrop" class="backdrop" role="dialog" aria-modal="true" aria-labelledby="tourDetailTitle">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <h2 id="tourDetailTitle">Tour Route</h2>
+          <div class="meta-line" id="tourDetailSubtitle"></div>
+        </div>
+        <div class="controls">
+          <button type="button" class="btn btn-sm" id="tourShowOnMapBtn">Show on Map</button>
+          <button type="button" class="close-btn" id="closeTourDetailBtn" aria-label="Close">×</button>
+        </div>
+      </div>
+      <div class="modal-body" id="tourDetailBody"></div>
+    </div>
+  </div>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" crossorigin=""></script>
   <script src="js/units.js"></script>
   <script src="js/snow-math.js"></script>
   <script src="js/alerts.js"></script>
+  <script src="js/routes-data.js"></script>
+  <script src="js/tours.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
