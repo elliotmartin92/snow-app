@@ -301,8 +301,12 @@
         }
       }
 
-      // Cold drop seam: losing >1.2 cm/hr while strictly below freezing (-1°C) with no rain
-      const isColdDropSeam = ratePerHr < -0.012 && hasTemp && maxTemp <= -1.0 && sumRainMm < 0.2;
+      // Cold drop seam: losing >1.2 cm/hr while at or below freezing (0°C) with no rain,
+      // or losing >2.5 cm/hr while barely above freezing (<=1.5°C) with no rain (unphysical dry melt).
+      const isColdDropSeam = hasTemp && sumRainMm < 0.2 && (
+        (ratePerHr < -0.012 && maxTemp <= 0.0) ||
+        (ratePerHr < -0.025 && maxTemp <= 1.5)
+      );
       // Dry upward spike seam: gaining >1.5 cm/hr with virtually zero snowfall (<0.2 cm over gap)
       const isDrySpikeSeam = ratePerHr > 0.015 && sumSnowCm < 0.2;
 

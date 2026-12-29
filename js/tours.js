@@ -61,7 +61,7 @@
       if (onlyRoundTrip && !r.roundTrip) return false;
       if ((r.reliefM ?? 0) < minReliefM) return false;
       if (q) {
-        const hay = `${r.name || ""} ${r.zone || ""} ${r.aspectLabel || ""}`.toLowerCase();
+        const hay = `${r.name || ""} ${r.rawName || ""} ${r.zone || ""} ${r.aspectLabel || ""}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

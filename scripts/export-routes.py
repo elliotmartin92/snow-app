@@ -18,6 +18,7 @@ import io
 import json
 import math
 import pathlib
+import re
 import sys
 import urllib.request
 
@@ -36,10 +37,68 @@ OUT_JS = pathlib.Path(__file__).resolve().parent.parent / "js" / "routes-data.js
 # Explicitly excluded duplicate/variant/test route IDs
 EXCLUDE_IDS = {
     7869: "Shorter/coarser duplicate of #7721 Boutwell Hill (12 pts vs 24 pts)",
-    7712: "Shorter variant of #7726 Holiday - Snowmobile (95% within 50 m)",
-    5732: "Shorter non-RT variant of #7084 Stid Hill Old logger (100% within 50 m)",
+    7712: "Shorter variant of #7726 Holiday Valley - Snowmobile (95% within 50 m)",
+    5732: "Shorter non-RT variant of #7084 Stid Hill - Old Logger (100% within 50 m)",
     7443: "Test route (3 pts)",
 }
+
+# Route display name overrides (fixes typos, expands abbreviations, drops redundant zone suffixes)
+ROUTE_NAME_OVERRIDES = {
+    7727: "Buffalo Ski Club - Snowmobile",
+    7726: "Holiday Valley - Snowmobile",
+    7724: "Honeoye - Snowmobile",
+    7720: "Ellison Park - Tube",
+    7715: "Ellison Park",
+    7469: "Blue Mountain",
+    7324: "High Tor - Steep",
+    7323: "High Tor",
+    7322: "Power Station",
+    7321: "Powerline 2",
+    7320: "Powerline",
+    7317: "Onondaga",
+    7316: "Labrador",
+    7243: "Ossian",
+    7242: "England Hill Rd",
+    7084: "Stid Hill - Old Logger",
+    6490: "Algonquin North Bowl",
+    5939: "Holiday Valley - Behind",
+    5755: "Rob's",
+}
+
+# Zone consolidation so nearby singleton zones sit with their geographic neighbor
+ZONE_OVERRIDES = {
+    "Blue Hill": ("Blue Hill / Buffalo Ski Club", "#0284c7"),
+    "Buffalo Ski Club": ("Blue Hill / Buffalo Ski Club", "#0284c7"),
+    "Holiday Valley": ("Holiday Valley / Allegany", "#dc2626"),
+    "Allegany / Bova": ("Holiday Valley / Allegany", "#dc2626"),
+}
+
+# Out-of-state zones placed after NY zones in display order
+OUT_OF_STATE_ZONES = {"Pennsylvania"}
+
+
+def clean_route_name(rid, raw_name):
+    """Normalize route whitespace/typos/redundant suffixes into a clean display name."""
+    normalized = re.sub(r"\s+", " ", str(raw_name or "")).strip()
+    if rid in ROUTE_NAME_OVERRIDES:
+        return ROUTE_NAME_OVERRIDES[rid], normalized
+    cleaned = normalized
+    # Generic fallback rules for future routes
+    cleaned = re.sub(r"\bSnomobile\b", "Snowmobile", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bOnandaga\b", "Onondaga", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\bHoneyoe\b", "Honeoye", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*-\s*(Syracuse|Finger\s*lakes)\s*$", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*\((Swain)\)\s*$", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" -")
+    return cleaned, normalized
+
+
+def resolve_zone(raw_zone, raw_color):
+    """Map raw GeoJSON zone labels to consolidated SnowBase zones."""
+    zone = str(raw_zone or "").strip()
+    if zone in ZONE_OVERRIDES:
+        return ZONE_OVERRIDES[zone]
+    return zone, raw_color or "#4baae2"
 
 # Preloaded SnowBase spots (synced with DEFAULT_PLACES in js/app.js)
 DEFAULT_PLACES = [
@@ -379,17 +438,18 @@ def main():
         if had_zero and route_used_dem:
             flags.append("elev DEM-fixed")
 
-        zone = p["zone"]
-        zone_color = p.get("zone_color") or "#4baae2"
+        zone, zone_color = resolve_zone(p["zone"], p.get("zone_color"))
         if zone not in zone_map:
             zone_map[zone] = {"name": zone, "color": zone_color, "routeCount": 0, "maxReliefM": 0.0, "totalDistKm": 0.0}
         zone_map[zone]["routeCount"] += 1
         zone_map[zone]["maxReliefM"] = max(zone_map[zone]["maxReliefM"], relief_m)
         zone_map[zone]["totalDistKm"] = round(zone_map[zone]["totalDistKm"] + dist_km, 2)
 
-        kept_routes.append({
+        display_name, raw_name = clean_route_name(rid, p["name"])
+        route_entry = {
             "id": rid,
-            "name": p["name"].strip().replace("  ", " "),
+            "name": display_name,
+            **({"rawName": raw_name} if raw_name and raw_name != display_name else {}),
             "zone": zone,
             "zoneColor": zone_color,
             "type": p.get("type") or "SKI_TOUR",
@@ -418,10 +478,14 @@ def main():
             "url": p.get("url") or "",
             "latlngs": latlngs,
             "profile": profile,
-        })
+        }
+        kept_routes.append(route_entry)
 
-    # Keep zone order consistent with skimomap order, sorted by max relief within zones
-    zones = sorted(zone_map.values(), key=lambda z: -z["maxReliefM"])
+    # Order NY zones by max relief descending, with out-of-state zones last
+    zones = sorted(
+        zone_map.values(),
+        key=lambda z: (1 if z["name"] in OUT_OF_STATE_ZONES else 0, -z["maxReliefM"]),
+    )
     for z in zones:
         z["maxReliefM"] = round(z["maxReliefM"], 1)
 

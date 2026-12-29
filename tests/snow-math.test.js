@@ -502,6 +502,42 @@ describe("snow-math.js", () => {
       assert.ok(Math.abs(res.deltasFromStartM[res.deltasFromStartM.length - 1] - (-0.025)) < 1e-6);
     });
 
+    it("removes near-freezing HRRR->GFS handoff cliffs (-0.8C to -0.3C) and extreme barely-above-freezing dry drops", () => {
+      // Mirrors Lab Hollow 2026-12-31 10:00..15:00 best_match/GFS seam: -19cm in 4h at -0.8C..-0.3C, zero rain
+      const labHollow = {
+        snow_depth: [0.34, 0.33, 0.33, 0.29, 0.24, 0.19, 0.14, 0.14],
+        temperature_2m: [-2.1, -2.5, -4.4, -0.8, -0.4, -0.3, -0.3, -0.5],
+        snowfall: [0, 0, 0, 0, 0, 0, 0, 0],
+        rain: [0, 0, 0, 0, 0, 0, 0, 0]
+      };
+      const res = snowMath.filterSnowDepthSeams(labHollow, 0);
+      assert.equal(res.seamCount, 4);
+      assert.ok(Math.abs(res.depthsM[res.depthsM.length - 1] - 0.33) < 1e-9);
+      assert.ok(Math.abs(res.deltasFromStartM[res.deltasFromStartM.length - 1] - (-0.01)) < 1e-9);
+
+      // Extreme dry drop (>2.5 cm/hr) at +1.0C with no rain is still filtered
+      const barelyAbove = {
+        snow_depth: [0.30, 0.26, 0.25],
+        temperature_2m: [0.5, 1.0, 1.0],
+        snowfall: [0, 0, 0],
+        rain: [0, 0, 0]
+      };
+      const res2 = snowMath.filterSnowDepthSeams(barelyAbove, 0);
+      assert.equal(res2.seamCount, 1);
+      assert.ok(Math.abs(res2.depthsM[2] - 0.29) < 1e-9);
+
+      // Moderate melt (<=2.5 cm/hr) slightly above freezing (+1.0C) is preserved
+      const modestMelt = {
+        snow_depth: [0.30, 0.28, 0.26],
+        temperature_2m: [1.0, 1.0, 1.0],
+        snowfall: [0, 0, 0],
+        rain: [0, 0, 0]
+      };
+      const res3 = snowMath.filterSnowDepthSeams(modestMelt, 0);
+      assert.equal(res3.seamCount, 0);
+      assert.equal(res3.depthsM[2], 0.26);
+    });
+
     it("preserves real warm melt and rain-on-snow drops", () => {
       const warmHourly = {
         snow_depth: [0.30, 0.26, 0.22],

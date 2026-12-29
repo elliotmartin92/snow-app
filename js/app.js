@@ -98,6 +98,7 @@
   };
 
   const CAM_ICON_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>`;
+  const PIN_ICON_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`;
 
   const DEFAULT_PLACES = [
     { id: "blue-hill", name: "Blue Hill", note: "Blue Hill State Forest · Yorkshire, NY", lat: 42.5020, lon: -78.5331 },
@@ -134,6 +135,11 @@
     mapFullscreen: false,
     map: null,
     markersLayer: null,
+    markerById: new Map(),
+    highlightedSiteId: null,
+    siteHighlightLayer: null,
+    siteHighlightTimer: null,
+    sitePanTimer: null,
     toursLayer: null,
     tourLayerById: new Map(),
     highlightedTourId: null,
@@ -1273,7 +1279,10 @@
           <div class="card-head-right">
             ${badge}
             ${alertChipHtml}
-            ${camChipHtml}
+            <div class="card-head-actions">
+              <button type="button" class="map-chip" data-show-map="${esc(p.id)}" title="Show ${esc(p.name)} on map" aria-label="Show ${esc(p.name)} on map">${PIN_ICON_SVG}<span>Map</span></button>
+              ${camChipHtml}
+            </div>
           </div>
         </div>
         ${(nwsChipHtml || slrChipHtml) ? `<div class="card-chips">${nwsChipHtml}${slrChipHtml}</div>` : ""}
@@ -1331,7 +1340,7 @@
         ? `${snowFromCm(om.totalSnow10Cm)} <span class="meta-line">(${snowRangeFromCm(om.totalSnow10MinCm, om.totalSnow10MaxCm, 0)})</span>`
         : esc(snowFromCm(om.totalSnow10Cm));
       return `<tr data-id="${esc(p.id)}">
-        <td><strong>${esc(p.name)}</strong>${nwsTag}<div class="meta-line">${esc(elevFromM(om.elevM))}</div></td>
+        <td><div class="table-loc-cell"><button type="button" class="table-map-btn" data-show-map="${esc(p.id)}" title="Show ${esc(p.name)} on map" aria-label="Show ${esc(p.name)} on map">${PIN_ICON_SVG}</button><div><strong>${esc(p.name)}</strong>${nwsTag}<div class="meta-line">${esc(elevFromM(om.elevM))}</div></div></div></td>
         <td class="num">${distCell}</td>
         <td class="num"><strong>${esc(depthFromM(sn?.depthM))}</strong>${sn?.stale ? ` <span class="meta-line">*</span>` : ""}</td>
         <td class="num">${esc(depthFromM(om.current.snowDepthM))}</td>
@@ -1350,10 +1359,24 @@
       link.addEventListener("click", e => e.stopPropagation());
       link.addEventListener("keydown", e => e.stopPropagation());
     });
+    grid.querySelectorAll("[data-show-map]").forEach(btn => {
+      btn.addEventListener("click", e => {
+        e.stopPropagation();
+        showSiteOnMap(btn.dataset.showMap);
+      });
+      btn.addEventListener("keydown", e => e.stopPropagation());
+    });
     grid.querySelectorAll(".card").forEach(card => {
       const open = () => openDetail(card.dataset.id);
       card.addEventListener("click", open);
       card.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+    });
+    tbody.querySelectorAll("[data-show-map]").forEach(btn => {
+      btn.addEventListener("click", e => {
+        e.stopPropagation();
+        showSiteOnMap(btn.dataset.showMap);
+      });
+      btn.addEventListener("keydown", e => e.stopPropagation());
     });
     tbody.querySelectorAll("tr[data-id]").forEach(tr => {
       tr.addEventListener("click", () => openDetail(tr.dataset.id));
@@ -1553,7 +1576,32 @@
     </div>`;
   }
 
-  // Open Detail Modal
+  // Background scroll lock for dedicated full-screen detail pages
+  let savedDetailScrollY = null;
+
+  function isDetailPageOpen() {
+    return document.getElementById("detailBackdrop").classList.contains("open")
+      || document.getElementById("tourDetailBackdrop").classList.contains("open");
+  }
+
+  function syncDetailScrollLock() {
+    const shouldLock = isDetailPageOpen();
+    if (shouldLock && savedDetailScrollY === null) {
+      savedDetailScrollY = window.scrollY || window.pageYOffset || document.documentElement.scrollTop || 0;
+      document.body.style.top = `-${savedDetailScrollY}px`;
+      document.documentElement.classList.add("detail-scroll-locked");
+      document.body.classList.add("detail-page-open");
+    } else if (!shouldLock && savedDetailScrollY !== null) {
+      const restoreY = savedDetailScrollY;
+      savedDetailScrollY = null;
+      document.body.classList.remove("detail-page-open");
+      document.documentElement.classList.remove("detail-scroll-locked");
+      document.body.style.top = "";
+      window.scrollTo(0, restoreY);
+    }
+  }
+
+  // Open Detail Page
   async function openDetail(id, preserveScroll = false) {
     const place = state.places.find(p => p.id === id);
     const d = state.dataById[id];
@@ -1561,6 +1609,7 @@
 
     const backdrop = document.getElementById("detailBackdrop");
     const wasOpen = backdrop.classList.contains("open");
+    const prevDetailId = state.openDetailId;
     state.openDetailId = id;
     const om = d.om;
     const sn = d.snodas;
@@ -1673,7 +1722,7 @@
       </div>`;
 
     const snodasChipSub = formatSnodasSub(sn) + (sn?.sweMm != null ? ` · SWE ${precipFromMm(sn.sweMm)}` : "");
-    const scrollY = preserveScroll ? backdrop.scrollTop : 0;
+    const scrollY = (preserveScroll && prevDetailId === id) ? backdrop.scrollTop : 0;
     body.innerHTML = `
       ${nwsDetailHtml}
       ${resortDetailHtml}
@@ -1754,6 +1803,7 @@
     `;
 
     backdrop.classList.add("open");
+    syncDetailScrollLock();
     if (!wasOpen) pushOverlayHistory("detail");
     backdrop.scrollTop = scrollY;
     const editAlertBtn = document.getElementById("detailAlertEditBtn");
@@ -1788,6 +1838,7 @@
     const wasOpen = backdrop.classList.contains("open");
     state.openDetailId = null;
     backdrop.classList.remove("open");
+    syncDetailScrollLock();
     if (wasOpen && !fromPop) popOverlayHistory();
   }
 
@@ -2189,9 +2240,114 @@
     renderMapMarkers();
   }
 
+  function clearSiteHighlight() {
+    if (state.siteHighlightTimer != null) {
+      clearTimeout(state.siteHighlightTimer);
+      state.siteHighlightTimer = null;
+    }
+    if (state.sitePanTimer != null) {
+      clearTimeout(state.sitePanTimer);
+      state.sitePanTimer = null;
+    }
+    if (state.siteHighlightLayer && state.map) {
+      state.map.removeLayer(state.siteHighlightLayer);
+    }
+    state.siteHighlightLayer = null;
+    const prevId = state.highlightedSiteId;
+    state.highlightedSiteId = null;
+    if (prevId && state.markerById.has(prevId)) {
+      const prevMarker = state.markerById.get(prevId);
+      prevMarker.setStyle({ radius: 8, color: "#0c141b", weight: 2 });
+      const tt = prevMarker.getTooltip();
+      if (tt) {
+        tt.options.className = "pin-label";
+        const ttEl = tt.getElement();
+        if (ttEl) ttEl.classList.remove("is-highlighted");
+      }
+    }
+  }
+
+  function applySiteHighlightVisuals(place) {
+    if (!state.map || !place) return;
+    if (state.siteHighlightLayer) {
+      state.map.removeLayer(state.siteHighlightLayer);
+      state.siteHighlightLayer = null;
+    }
+    state.siteHighlightLayer = L.marker([place.lat, place.lon], {
+      icon: L.divIcon({
+        className: "site-pulse-icon",
+        html: `<div class="site-pulse"></div>`,
+        iconSize: [48, 48],
+        iconAnchor: [24, 24]
+      }),
+      interactive: false,
+      keyboard: false
+    }).addTo(state.map);
+
+    const marker = state.markerById.get(place.id);
+    if (marker) {
+      marker.setStyle({ radius: 10, color: "#ffffff", weight: 3 });
+      marker.bringToFront();
+      const tt = marker.getTooltip();
+      if (tt) {
+        tt.options.className = "pin-label is-highlighted";
+        marker.openTooltip();
+        const ttEl = tt.getElement();
+        if (ttEl) ttEl.classList.add("is-highlighted");
+      }
+    }
+  }
+
+  function showSiteOnMap(id) {
+    const place = state.places.find(p => p.id === id);
+    if (!place) return;
+
+    if (document.getElementById("detailBackdrop")?.classList.contains("open")) {
+      closeDetail();
+    }
+
+    if (state.prefs.view === "tours") {
+      state.prefs.view = "cards";
+      savePrefs();
+      renderAll();
+    }
+
+    if (!state.map) return;
+
+    clearSiteHighlight();
+    state.highlightedSiteId = place.id;
+    state.hasFitBounds = true;
+    applySiteHighlightVisuals(place);
+
+    if (!state.mapFullscreen) {
+      document.getElementById("mapCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+
+    const reducedMotion = typeof window.matchMedia === "function"
+      && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const targetZoom = Math.max(state.map.getZoom(), 11);
+
+    state.sitePanTimer = setTimeout(() => {
+      state.sitePanTimer = null;
+      if (!state.map || state.highlightedSiteId !== place.id) return;
+      state.map.invalidateSize();
+      if (reducedMotion) {
+        state.map.setView([place.lat, place.lon], targetZoom, { animate: false });
+      } else {
+        state.map.flyTo([place.lat, place.lon], targetZoom, { duration: 0.7 });
+      }
+      applySiteHighlightVisuals(place);
+    }, 120);
+
+    state.siteHighlightTimer = setTimeout(() => {
+      clearSiteHighlight();
+    }, 6000);
+  }
+
   function renderMapMarkers() {
     if (!state.map || !state.markersLayer) return;
     state.markersLayer.clearLayers();
+    state.markerById.clear();
     const bounds = [];
 
     // Color scale calibrated from 0 to 20+ in (0.508 m)
@@ -2208,13 +2364,28 @@
     state.places.forEach(p => {
       const d = state.dataById[p.id];
       const primaryDepth = d?.snodas?.depthM != null ? d.snodas.depthM : d?.om?.current?.snowDepthM;
+      const isHighlighted = state.highlightedSiteId === p.id;
       const marker = L.circleMarker([p.lat, p.lon], {
-        radius: 8, color: "#0c141b", weight: 2, fillColor: colorForDepthM(primaryDepth), fillOpacity: 0.95
+        radius: isHighlighted ? 10 : 8,
+        color: isHighlighted ? "#ffffff" : "#0c141b",
+        weight: isHighlighted ? 3 : 2,
+        fillColor: colorForDepthM(primaryDepth),
+        fillOpacity: 0.95
       }).addTo(state.markersLayer);
 
       const labelTxt = d ? `${p.name} · ${depthFromM(primaryDepth, 1)}` : p.name;
-      marker.bindTooltip(labelTxt, { permanent: true, direction: "top", offset: [0, -8], className: "pin-label" });
+      marker.bindTooltip(labelTxt, {
+        permanent: true,
+        direction: "top",
+        offset: [0, -8],
+        className: isHighlighted ? "pin-label is-highlighted" : "pin-label"
+      });
       marker.on("click", () => openDetail(p.id));
+      state.markerById.set(p.id, marker);
+      if (isHighlighted) {
+        marker.bringToFront();
+        marker.openTooltip();
+      }
       bounds.push([p.lat, p.lon]);
     });
 
@@ -2712,6 +2883,7 @@
   function openTourDetail(routeId) {
     const route = getTourById(routeId);
     if (!route) return;
+    const prevTourId = state.openTourId;
     state.openTourId = route.id;
     document.getElementById("tourDetailTitle").textContent = route.name;
     document.getElementById("tourDetailSubtitle").textContent = `${route.zone} · ${route.roundTrip ? "Round trip" : "One-way"} · ${route.aspectLabel ? `${route.aspectLabel}-facing` : ""}`;
@@ -2719,6 +2891,8 @@
     const backdrop = document.getElementById("tourDetailBackdrop");
     const wasOpen = backdrop.classList.contains("open");
     backdrop.classList.add("open");
+    syncDetailScrollLock();
+    if (!wasOpen || prevTourId !== route.id) backdrop.scrollTop = 0;
     if (!wasOpen) pushOverlayHistory("tourDetail");
 
     // Auto-fetch once for routes far from any saved pin so freezing-level chart populates
@@ -2733,6 +2907,7 @@
     const wasOpen = backdrop.classList.contains("open");
     backdrop.classList.remove("open");
     state.openTourId = null;
+    syncDetailScrollLock();
     if (wasOpen && !fromPop) popOverlayHistory();
   }
 
@@ -2759,7 +2934,6 @@
   document.getElementById("toursOnlyRT").addEventListener("change", (e) => { state.toursFilters.onlyRoundTrip = e.target.checked; renderTours(); });
   document.getElementById("toursMinRelief").addEventListener("input", (e) => { state.toursFilters.minReliefFt = Number(e.target.value) || 0; renderTours(); });
   document.getElementById("closeTourDetailBtn").addEventListener("click", () => closeTourDetail());
-  document.getElementById("tourDetailBackdrop").addEventListener("click", (e) => { if (e.target.id === "tourDetailBackdrop") closeTourDetail(); });
   document.getElementById("tourShowOnMapBtn").addEventListener("click", () => { if (state.openTourId) focusTourOnMap(state.openTourId); });
 
   document.getElementById("sortSelect").addEventListener("change", async (e) => {
@@ -2815,7 +2989,9 @@
   });
 
   document.getElementById("closeDetailBtn").addEventListener("click", () => closeDetail());
-  document.getElementById("detailBackdrop").addEventListener("click", (e) => { if (e.target.id === "detailBackdrop") closeDetail(); });
+  document.getElementById("detailShowOnMapBtn").addEventListener("click", () => {
+    if (state.openDetailId) showSiteOnMap(state.openDetailId);
+  });
   document.getElementById("editFromDetailBtn").addEventListener("click", () => {
     const p = state.places.find(x => x.id === state.openDetailId);
     if (p) openPlaceModal(p);
@@ -2881,6 +3057,7 @@
   document.getElementById("deletePlaceBtn").addEventListener("click", () => {
     const id = document.getElementById("placeId").value;
     if (!id) return;
+    if (state.highlightedSiteId === id) clearSiteHighlight();
     state.places = state.places.filter(p => p.id !== id);
     delete state.dataById[id];
     savePlaces();

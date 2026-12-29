@@ -16,6 +16,10 @@ Backlog of feature requests and improvements to be implemented later.
 - [x] **Multi-model ensemble forecast**
   - Combine `GFS`, `ECMWF IFS`, `ICON`, and `GEM` (e.g., mean or median, plus min–max spread as a confidence indicator) for the 10-day snowfall forecast and projected base.
   - Keep **NOAA SNODAS** as the single primary current base estimate (no naive averaging with coarse global NWP models, no extra snow-stake ingestion).
+- [x] **Popup cards as a dedicated page (fix background scroll)**
+  - Consider turning popup cards into a new page/full-screen view instead of a modal overlay, since scrolling through a card sometimes scrolls the background.
+- [x] **Button to show site on map**
+  - Add a button to jump to and highlight a site on the map.
 
 ## Bugs & Reliability
 - [x] **Offline / last-known cache for Open-Meteo**
@@ -52,3 +56,7 @@ Backlog of feature requests and improvements to be implemented later.
   - Extract pure JS logic (forecast processing, alert rules, ensemble math, units) out of the single 3,571-line `index.html`, update `scripts/sync-web.js` to copy new assets, and add automated JS unit tests.
 - [x] **Gate `webContentsDebuggingEnabled` for release builds**
   - Review/disable `webContentsDebuggingEnabled: true` in `capacitor.config.json` before any broader/public Android distribution.
+
+## Ski Tour Routes
+- [x] **Improve route naming and grouping**
+  - Clean up route display names (e.g., inconsistent capitalization/suffixes like `- Syracuse`, `Snomobile`, `Onandaga`) and review zone groupings.

@@ -28,19 +28,85 @@ describe("routes-data.js export integrity", () => {
       }
     }
   });
+  it("has clean display names without known typos or redundant suffixes", () => {
+    const bannedPatterns = [
+      /snomobile/i,
+      /onandaga/i,
+      /honeyoe/i,
+      /-\s*syracuse\b/i,
+      /-\s*fingerlakes\b/i,
+      /\(swain\)/i,
+      / {2,}/,
+      /\s-\s*$/,
+    ];
+    for (const r of data.routes) {
+      assert.equal(r.name, r.name.trim(), `leading/trailing whitespace in "${r.name}"`);
+      for (const re of bannedPatterns) {
+        assert.equal(re.test(r.name), false, `route #${r.id} "${r.name}" matched ${re}`);
+      }
+      if (r.rawName !== undefined) {
+        assert.notEqual(r.rawName, r.name, `route #${r.id} rawName should only be set when changed`);
+      }
+    }
+    const byId = new Map(data.routes.map(r => [r.id, r]));
+    assert.equal(byId.get(7727).name, "Buffalo Ski Club - Snowmobile");
+    assert.equal(byId.get(7726).name, "Holiday Valley - Snowmobile");
+    assert.equal(byId.get(7724).name, "Honeoye - Snowmobile");
+    assert.equal(byId.get(7317).name, "Onondaga");
+    assert.equal(byId.get(7321).name, "Powerline 2");
+    assert.equal(byId.get(7322).name, "Power Station");
+    assert.equal(byId.get(7084).name, "Stid Hill - Old Logger");
+    assert.equal(byId.get(6490).name, "Algonquin North Bowl");
+    assert.equal(byId.get(7469).name, "Blue Mountain");
+  });
+
+  it("has consistent, consolidated zones with Pennsylvania ordered last", () => {
+    assert.equal(data.zones.length, 11);
+    assert.equal(data.zones[0].name, "Adirondacks");
+    assert.equal(data.zones[data.zones.length - 1].name, "Pennsylvania");
+
+    // Verify route counts and maxReliefM match routes array
+    const byZone = new Map();
+    for (const r of data.routes) {
+      if (!byZone.has(r.zone)) byZone.set(r.zone, []);
+      byZone.get(r.zone).push(r);
+    }
+    assert.equal(byZone.size, data.zones.length);
+    for (const z of data.zones) {
+      const list = byZone.get(z.name);
+      assert.ok(list && list.length === z.routeCount, `${z.name} routeCount mismatch`);
+      const maxRel = Math.max(...list.map(r => r.reliefM));
+      assert.equal(z.maxReliefM, maxRel, `${z.name} maxReliefM mismatch`);
+      for (const r of list) {
+        assert.equal(r.zoneColor, z.color, `route #${r.id} zoneColor mismatch`);
+      }
+    }
+
+    // NY zones stay ordered by maxReliefM descending
+    const nyZones = data.zones.filter(z => z.name !== "Pennsylvania");
+    for (let i = 1; i < nyZones.length; i++) {
+      assert.ok(nyZones[i - 1].maxReliefM >= nyZones[i].maxReliefM, `NY zone ordering broken at ${nyZones[i].name}`);
+    }
+  });
 });
 
 describe("filterAndSortRoutes", () => {
   it("filters by search query, zone, min relief, and round-trip", () => {
     const res = tours.filterAndSortRoutes(data.routes, {
       query: "blue",
-      zone: "Blue Hill",
+      zone: "Blue Hill / Buffalo Ski Club",
       minReliefM: 180,
       onlyRoundTrip: true,
       sortBy: "relief"
     });
     assert.equal(res.length, 2);
     assert.ok(res[0].reliefM >= res[1].reliefM);
+  });
+
+  it("matches legacy rawName typos during search", () => {
+    assert.equal(tours.filterAndSortRoutes(data.routes, { query: "onandaga" })[0]?.id, 7317);
+    assert.equal(tours.filterAndSortRoutes(data.routes, { query: "snomobile" })[0]?.id, 7727);
+    assert.equal(tours.filterAndSortRoutes(data.routes, { query: "honeyoe" })[0]?.id, 7724);
   });
 
   it("sorts by distance, slope, elevation, and name", () => {
@@ -51,7 +117,7 @@ describe("filterAndSortRoutes", () => {
     assert.ok(bySlope[0].p90SlopeDeg >= bySlope[bySlope.length - 1].p90SlopeDeg);
 
     const byElev = tours.filterAndSortRoutes(data.routes, { sortBy: "elev" });
-    assert.equal(byElev[0].name, "Alg N. Bowl");
+    assert.equal(byElev[0].name, "Algonquin North Bowl");
 
     const byName = tours.filterAndSortRoutes(data.routes, { sortBy: "name" });
     assert.ok(byName[0].name.localeCompare(byName[1].name) <= 0);
@@ -59,9 +125,10 @@ describe("filterAndSortRoutes", () => {
 });
 
 describe("groupRoutesByZone", () => {
-  it("preserves zone ordering from zones metadata", () => {
+  it("preserves zone ordering from zones metadata with Pennsylvania last", () => {
     const groups = tours.groupRoutesByZone(data.routes, data.zones);
     assert.equal(groups[0].name, data.zones[0].name);
+    assert.equal(groups[groups.length - 1].name, "Pennsylvania");
     assert.equal(groups.reduce((sum, g) => sum + g.routes.length, 0), data.routes.length);
   });
 });

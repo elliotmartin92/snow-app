@@ -53,6 +53,15 @@
     }
 
     body.map-fullscreen-open { overflow: hidden; }
+    html.detail-scroll-locked { overflow: hidden; overscroll-behavior: none; }
+    body.detail-page-open {
+      position: fixed;
+      left: 0;
+      right: 0;
+      width: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
 
     h1, h2, h3, .display {
       font-family: "Barlow Condensed", "Inter", system-ui, sans-serif;
@@ -355,7 +364,15 @@
       flex-shrink: 0;
     }
 
-    .cam-chip {
+    .card-head-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .cam-chip, .map-chip {
       display: inline-flex;
       align-items: center;
       gap: 4px;
@@ -368,16 +385,48 @@
       border: 1px solid var(--border);
       text-decoration: none;
       white-space: nowrap;
+      cursor: pointer;
       transition: color 0.14s, border-color 0.14s, background 0.14s;
     }
 
-    .cam-chip:hover {
+    .cam-chip:hover, .map-chip:hover {
       color: var(--snow);
       border-color: rgba(126, 200, 242, 0.5);
       background: var(--surface-3);
     }
 
-    .cam-chip svg { flex-shrink: 0; }
+    .cam-chip svg, .map-chip svg { flex-shrink: 0; }
+    .map-chip:focus-visible, .table-map-btn:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .table-loc-cell {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .table-map-btn {
+      display: inline-grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: 1px solid var(--border-soft);
+      background: rgba(12, 20, 27, 0.55);
+      color: var(--muted);
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+      transition: color 0.14s, border-color 0.14s, background 0.14s;
+    }
+
+    .table-map-btn:hover {
+      color: var(--accent);
+      border-color: rgba(126, 200, 242, 0.5);
+      background: var(--surface-3);
+    }
 
     .cam-panel {
       background: var(--bg);
@@ -1002,6 +1051,112 @@
       gap: 10px;
     }
 
+    /* Dedicated Full-Screen Detail Pages */
+    .detail-page {
+      position: fixed;
+      inset: 0;
+      z-index: 980;
+      display: none;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      background: var(--bg);
+      overflow-y: auto;
+      overflow-x: hidden;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .detail-page.open {
+      display: block;
+      animation: page-in 0.14s ease-out;
+    }
+
+    @keyframes page-in {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .detail-page-head {
+      position: sticky;
+      top: 0;
+      z-index: 5;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
+      background: rgba(18, 30, 39, 0.96);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .detail-page-head-inner {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      max-width: 960px;
+      margin: 0 auto;
+      min-width: 0;
+    }
+
+    .detail-page-heading {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .detail-page-heading h2 {
+      font-size: 1.55rem;
+      line-height: 1.05;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .detail-page-heading .meta-line {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .detail-page-body {
+      width: 100%;
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 16px max(16px, env(safe-area-inset-right, 0px)) calc(36px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+    }
+
+    .detail-page-body > * { min-width: 0; }
+
+    .detail-page .alert-status-card,
+    .detail-page .chart-panel,
+    .detail-page .day-table-wrap,
+    .detail-page .resort-panel.is-closed,
+    .detail-page .cam-panel,
+    .detail-page .tour-metric,
+    .detail-page .tour-sample-box,
+    .detail-page .tour-context-item {
+      background: var(--surface);
+    }
+
+    .back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+      padding: 7px 11px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--snow);
+      font-weight: 600;
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .back-btn:hover { background: var(--surface-3); border-color: var(--accent); }
+
     /* Modal / Drawer */
     .backdrop {
       position: fixed;
@@ -1225,8 +1380,52 @@
       font-size: 11px;
       font-weight: 600;
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+      transition: background 0.18s, border-color 0.18s, box-shadow 0.18s;
     }
     .pin-label::before { display: none; }
+    .pin-label.is-highlighted {
+      background: var(--accent-strong);
+      border-color: #ffffff;
+      color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(126, 200, 242, 0.55), 0 4px 14px rgba(0, 0, 0, 0.65);
+      font-size: 12px;
+      z-index: 650 !important;
+    }
+    .site-pulse-icon {
+      background: transparent;
+      border: 0;
+      pointer-events: none;
+    }
+    .site-pulse {
+      position: relative;
+      width: 48px;
+      height: 48px;
+      pointer-events: none;
+    }
+    .site-pulse::before,
+    .site-pulse::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 3px solid var(--accent);
+      box-shadow: 0 0 12px rgba(126, 200, 242, 0.78);
+      animation: sitePulseRing 1.5s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+      pointer-events: none;
+    }
+    .site-pulse::after { animation-delay: 0.75s; }
+    @keyframes sitePulseRing {
+      0% { transform: scale(0.38); opacity: 1; }
+      100% { transform: scale(1.28); opacity: 0; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .site-pulse::before,
+      .site-pulse::after {
+        animation: none;
+        transform: scale(0.76);
+        opacity: 0.92;
+      }
+    }
 
     /* Tours Tab */
     .tours-wrap { display: flex; flex-direction: column; gap: 12px; margin-bottom: 18px; }
@@ -1301,6 +1500,8 @@
 
     @media (max-width: 680px) {
       .wrap { padding: 10px 10px 42px; }
+      .cam-chip, .map-chip { min-height: 30px; padding: 4px 10px; font-size: 11px; }
+      .table-map-btn { width: 32px; height: 32px; }
       .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .cards { grid-template-columns: minmax(0, 1fr); }
       .tours-zone-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1312,6 +1513,11 @@
       .form-row { grid-template-columns: 1fr; }
       .map-card.is-fullscreen .map-head { padding: 8px 10px; }
       .map-card.is-fullscreen .map-head h2 { font-size: 1.05rem; }
+      .detail-page-head { padding: calc(8px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px)); }
+      .detail-page-head-inner { gap: 8px; }
+      .detail-page-heading h2 { font-size: 1.3rem; }
+      .detail-page-body { padding: 12px max(12px, env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); gap: 12px; }
+      .back-btn { padding: 7px 10px; }
     }
   </style>
 </head>
@@ -1521,21 +1727,25 @@
     </footer>
   </div>
 
-  <!-- Detail Modal -->
-  <div id="detailBackdrop" class="backdrop" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
-    <div class="modal">
-      <div class="modal-head">
-        <div>
+  <!-- Detail Page -->
+  <div id="detailBackdrop" class="detail-page" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <header class="detail-page-head">
+      <div class="detail-page-head-inner">
+        <button type="button" class="back-btn" id="closeDetailBtn" aria-label="Back">← Back</button>
+        <div class="detail-page-heading">
           <h2 id="detailTitle">Location</h2>
           <div class="meta-line" id="detailSubtitle"></div>
         </div>
         <div class="controls">
+          <button type="button" class="btn btn-sm" id="detailShowOnMapBtn" title="Jump to and highlight this site on the map">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            <span>Show on Map</span>
+          </button>
           <button type="button" class="btn btn-sm" id="editFromDetailBtn">Edit Pin</button>
-          <button type="button" class="close-btn" id="closeDetailBtn" aria-label="Close">×</button>
         </div>
       </div>
-      <div class="modal-body" id="detailBody"></div>
-    </div>
+    </header>
+    <div class="detail-page-body" id="detailBody"></div>
   </div>
 
   <!-- Add/Edit Place Modal -->
@@ -1636,21 +1846,21 @@
     </div>
   </div>
 
-  <!-- Tour Route Detail Modal -->
-  <div id="tourDetailBackdrop" class="backdrop" role="dialog" aria-modal="true" aria-labelledby="tourDetailTitle">
-    <div class="modal">
-      <div class="modal-head">
-        <div>
+  <!-- Tour Route Detail Page -->
+  <div id="tourDetailBackdrop" class="detail-page" role="dialog" aria-modal="true" aria-labelledby="tourDetailTitle">
+    <header class="detail-page-head">
+      <div class="detail-page-head-inner">
+        <button type="button" class="back-btn" id="closeTourDetailBtn" aria-label="Back">← Back</button>
+        <div class="detail-page-heading">
           <h2 id="tourDetailTitle">Tour Route</h2>
           <div class="meta-line" id="tourDetailSubtitle"></div>
         </div>
         <div class="controls">
           <button type="button" class="btn btn-sm" id="tourShowOnMapBtn">Show on Map</button>
-          <button type="button" class="close-btn" id="closeTourDetailBtn" aria-label="Close">×</button>
         </div>
       </div>
-      <div class="modal-body" id="tourDetailBody"></div>
-    </div>
+    </header>
+    <div class="detail-page-body" id="tourDetailBody"></div>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
