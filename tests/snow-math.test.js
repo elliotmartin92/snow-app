@@ -581,4 +581,85 @@ describe("snow-math.js", () => {
       assert.equal(snowMath.resolveProjectedBaseM(null, null, null), null);
     });
   });
+
+  describe("hourly wind & daily breakdown helpers", () => {
+    it("computes circularMeanDeg accurately across the 0/360 north wraparound", () => {
+      const northAvg = snowMath.circularMeanDeg([350, 10]);
+      assert.ok(northAvg < 1e-6 || Math.abs(northAvg - 360) < 1e-6, `expected ~0 deg, got ${northAvg}`);
+      const westAvg = snowMath.circularMeanDeg([260, 280]);
+      assert.ok(Math.abs(westAvg - 270) < 1e-6, `expected ~270 deg, got ${westAvg}`);
+      assert.equal(snowMath.circularMeanDeg([null, NaN]), null);
+      assert.equal(snowMath.circularMeanDeg([0, 180]), null);
+    });
+
+    it("renders rotated inline wind direction SVG arrows and omits invalid bearings", () => {
+      const svg = snowMath.windDirArrowSvg(270, { size: 12, color: "#7ec8f2" });
+      assert.ok(svg.startsWith("<svg "));
+      assert.ok(svg.includes('rotate(90.0 12 12)')); // wind from W (270) blows E (90)
+      assert.ok(svg.includes('aria-hidden="true"'));
+      assert.equal(snowMath.windDirArrowSvg(null), "");
+      assert.equal(snowMath.windDirArrowSvg(NaN), "");
+    });
+
+    it("extracts per-day hourly wind speed, gust, direction, and temp in processOpenMeteo and ensemble", () => {
+      const hourly = makeHourlySeries("2026-01-15", 48, (i) => ({
+        tempC: i < 24 ? -6 : -2,
+        snowfall: i === 6 ? 1.5 : 0
+      }));
+      hourly.wind_speed_10m = hourly.time.map((_, i) => (i < 24 ? 15 + (i % 5) : 10));
+      hourly.wind_gusts_10m = hourly.time.map((_, i) => (i < 24 ? 30 + (i % 5) : 20));
+      hourly.wind_direction_10m = hourly.time.map((_, i) => (i < 24 ? 290 : 350));
+
+      const raw = {
+        elevation: 600,
+        utc_offset_seconds: 0,
+        current: { time: "2026-01-15T06:00", temperature_2m: -6 },
+        hourly,
+        daily: makeDailySeries(["2026-01-15", "2026-01-16"], () => ({ snowfallCm: 1.5 }))
+      };
+      const single = snowMath.processOpenMeteo(raw, { forecastDays: 2 });
+      assert.equal(single.days[0].hourly.length, 24);
+      assert.equal(single.days[0].hourly[0].tempC, -6);
+      assert.equal(single.days[0].hourly[0].windKmh, 15);
+      assert.equal(single.days[0].hourly[0].gustKmh, 30);
+      assert.equal(single.days[0].hourly[0].windDirDeg, 290);
+      assert.equal(single.days[1].hourly[0].windDirDeg, 350);
+
+      // Build minimal 2-model ensemble payload with 350 and 10 deg wind directions
+      const ensHourly = { time: hourly.time };
+      const ensDaily = { time: ["2026-01-15", "2026-01-16"] };
+      [["gfs_seamless", 350, 12, 24], ["ecmwf_ifs025", 10, 18, 36]].forEach(([m, wd, ws, wg]) => {
+        ensHourly[`snowfall_${m}`] = hourly.snowfall;
+        ensHourly[`temperature_2m_${m}`] = hourly.temperature_2m;
+        ensHourly[`precipitation_${m}`] = hourly.precipitation;
+        ensHourly[`rain_${m}`] = hourly.rain;
+        ensHourly[`precipitation_probability_${m}`] = hourly.precipitation_probability;
+        ensHourly[`freezing_level_height_${m}`] = hourly.freezing_level_height;
+        ensHourly[`snow_depth_${m}`] = hourly.snow_depth;
+        ensHourly[`weather_code_${m}`] = hourly.weather_code;
+        ensHourly[`wind_speed_10m_${m}`] = hourly.time.map(() => ws);
+        ensHourly[`wind_gusts_10m_${m}`] = hourly.time.map(() => wg);
+        ensHourly[`wind_direction_10m_${m}`] = hourly.time.map(() => wd);
+        ensDaily[`snowfall_sum_${m}`] = [1.5, 0];
+        ensDaily[`precipitation_sum_${m}`] = [2, 0];
+        ensDaily[`temperature_2m_max_${m}`] = [-2, 0];
+        ensDaily[`temperature_2m_min_${m}`] = [-10, -6];
+        ensDaily[`weather_code_${m}`] = [73, 2];
+        ensDaily[`precipitation_probability_max_${m}`] = [60, 20];
+        ensDaily[`wind_speed_10m_max_${m}`] = [ws, ws];
+        ensDaily[`wind_gusts_10m_max_${m}`] = [wg, wg];
+      });
+      const ens = snowMath.processEnsembleBatch({
+        elevation: 600,
+        utc_offset_seconds: 0,
+        current: { time: "2026-01-15T06:00", temperature_2m: -6 },
+        hourly: ensHourly,
+        daily: ensDaily
+      }, ["gfs_seamless", "ecmwf_ifs025"], { forecastDays: 2 });
+      assert.equal(ens.days[0].hourly.length, 24);
+      assert.equal(ens.days[0].hourly[0].windKmh, 15);
+      assert.equal(ens.days[0].hourly[0].gustKmh, 30);
+      assert.ok(ens.days[0].hourly[0].windDirDeg < 1e-6 || Math.abs(ens.days[0].hourly[0].windDirDeg - 360) < 1e-6);
+    });
+  });
 });

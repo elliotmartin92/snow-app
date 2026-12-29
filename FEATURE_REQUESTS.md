@@ -24,6 +24,9 @@ Backlog of feature requests and improvements to be implemented later.
   - Make the "Show on Map" button more compact (e.g., icon-only or shorter label) and open the map in fullscreen mode when jumping to a site.
 
 ## Bugs & Reliability
+- [x] **Fix future radar not displaying & loading text layout bounce**
+  - Future radar (IEM HRRR `refp.cgi`) currently doesn't seem to display anything on the map.
+  - The loading text that appears/disappears between frames causes other elements in the control bar to bounce/shift; reserve fixed space or keep layout stable during frame loads.
 - [x] **Fix weather icons rendering as white squares on Android**
   - In the "Next 48 Hours — Timing & Freezing Level" strip (and anywhere `wmoInfo` emoji icons are used), emoji glyphs can render as white squares on Android; replace with clean inline SVG or CSS icons.
 - [x] **Offline / last-known cache for Open-Meteo**
@@ -46,6 +49,8 @@ Backlog of feature requests and improvements to be implemented later.
   - Add an optional free, no-key live precipitation radar layer on the map (to see lake-effect bands) and surface active `api.weather.gov` winter alerts (e.g., Lake-Effect Snow Warning, Winter Storm Warning).
 - [x] **Future radar overlay (IEM HRRR simulated reflectivity)**
   - Add an opt-in future radar slider/loop using Iowa Environmental Mesonet's public-domain HRRR WMS (`refp.cgi`, with rain/snow/mix precip type, `+1h` to `+12h`/`+18h` hourly frames, lazy-loaded only when enabled, with graceful `503` handling and IEM attribution). Do not use RainViewer (future/nowcast discontinued Jan 1, 2026).
+- [x] **Tap on day of weather to see hourly forecast for that day**
+  - Allow tapping any day in the forecast to view that day's hourly breakdown. Critical info: temperature, wind speed/gust, and wind direction.
 
 ## Maintainability & Android Release
 - [x] **Fix in-place Android APK updates (signing key & `versionCode`)**

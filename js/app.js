@@ -150,6 +150,8 @@
     futureRadar: {
       enabled: false,
       playing: false,
+      product: "refp",
+      initMetaByProduct: {},
       frames: [],
       index: 0,
       activeLayer: null,
@@ -160,6 +162,7 @@
       errorState: "ok",
       loading: false
     },
+    expandedForecastDay: { placeId: null, date: null },
     updateSnodasOverlay: null,
     baseLayers: {}
   };
@@ -506,7 +509,7 @@
     url.searchParams.set("latitude", lats);
     url.searchParams.set("longitude", lons);
     url.searchParams.set("current", "temperature_2m,snow_depth,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code");
-    url.searchParams.set("hourly", "snowfall,snow_depth,freezing_level_height,temperature_2m,precipitation,rain,precipitation_probability,weather_code");
+    url.searchParams.set("hourly", "snowfall,snow_depth,freezing_level_height,temperature_2m,precipitation,rain,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m");
     url.searchParams.set("daily", "weather_code,temperature_2m_max,temperature_2m_min,snowfall_sum,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset");
     url.searchParams.set("past_days", "1");
     url.searchParams.set("forecast_days", String(FORECAST_DAYS));
@@ -1617,6 +1620,99 @@
     }
   }
 
+  function renderDayHourlyPanel(day, om) {
+    const hrs = Array.isArray(day?.hourly) ? day.hourly : [];
+    const dayLabel = U.fmtDayShort(day.date);
+    if (!hrs.length) {
+      return `<div class="day-hourly-panel">
+        <div class="day-hourly-head">
+          <span class="day-hourly-title">${esc(dayLabel)} — Hourly Forecast</span>
+          <button type="button" class="btn btn-sm" data-close-day-hourly="1" aria-label="Close hourly forecast">Close</button>
+        </div>
+        <div class="meta-line">Hourly breakdown unavailable for this cached forecast. Tap Refresh to load full hourly wind &amp; temp data.</div>
+      </div>`;
+    }
+    const peakWind = hrs.reduce((m, h) => (Number.isFinite(h.windKmh) && h.windKmh > m ? h.windKmh : m), -1);
+    const peakGust = hrs.reduce((m, h) => (Number.isFinite(h.gustKmh) && h.gustKmh > m ? h.gustKmh : m), -1);
+    const hasWindData = hrs.some(h => Number.isFinite(h.windKmh) || Number.isFinite(h.gustKmh) || Number.isFinite(h.windDirDeg));
+    const windSummary = peakWind >= 0
+      ? `Peak wind ${windFromKmh(peakWind)}${peakGust >= 0 ? ` (g ${windFromKmh(peakGust)})` : ""}`
+      : "";
+    const summaryParts = [
+      `${tempFromC(day.tMinC)} / ${tempFromC(day.tMaxC)}`,
+      windSummary,
+      day.snowfallCm > 0.05 ? `Snow ${snowFromCm(day.snowfallCm)}` : ""
+    ].filter(Boolean);
+
+    const cells = hrs.map(h => {
+      const isRain = (h.rainMm != null ? h.rainMm > 0.2 : (h.precipMm > 0.2 && h.snowfallCm < 0.05 && (h.tempC ?? 0) > 1));
+      const isSnow = h.snowfallCm >= 0.05;
+      const flWarm = om.elevM != null && h.freezeM != null && h.freezeM > om.elevM + 100;
+      const gusty = Number.isFinite(h.gustKmh) && h.gustKmh >= 40;
+      const hasDir = Number.isFinite(h.windDirDeg);
+      const dirLbl = hasDir ? U.compass(h.windDirDeg) : "—";
+      const dirTitle = hasDir ? `Wind from ${dirLbl} (${Math.round(h.windDirDeg)}°)` : "Wind direction unavailable";
+      const arrowSvg = hasDir && typeof M.windDirArrowSvg === "function"
+        ? M.windDirArrowSvg(h.windDirDeg, { size: 12, color: gusty ? "#f5a623" : "#7ec8f2" })
+        : "";
+      const windTxt = Number.isFinite(h.windKmh) ? windFromKmh(h.windKmh) : "—";
+      const gustTxt = Number.isFinite(h.gustKmh) ? `g ${windFromKmh(h.gustKmh)}` : "—";
+      const snowTxt = isSnow ? snowFromCm(h.snowfallCm, 1) : "";
+      const rainTxt = isRain ? precipFromMm(h.rainMm ?? h.precipMm) : "";
+      const probTxt = !isSnow && !isRain && h.precipProb != null && h.precipProb >= 20 ? `${h.precipProb}%` : "";
+      const flTxt = h.freezeM != null ? `${Math.round(elevNumFromM(h.freezeM)).toLocaleString()}${elevUnit()}` : "—";
+      return `<div class="day-hour-cell${isSnow ? " is-snow" : isRain ? " is-rain" : ""}" title="${esc(`${h.time} · ${tempFromC(h.tempC)} · Wind ${windTxt} ${gustTxt} ${dirLbl} · Freeze ${elevFromM(h.freezeM)}`)}">
+        <div class="hour-time">${esc(U.fmtHourShort(h.time))}</div>
+        <div class="hour-icon">${wmoIconSvg(h.code ?? day.code ?? 0, { size: 17 })}</div>
+        <div class="day-hour-temp">${esc(tempFromC(h.tempC))}</div>
+        <div class="day-hour-wind">${esc(windTxt)}</div>
+        <div class="day-hour-gust${gusty ? " is-gusty" : ""}">${esc(gustTxt)}</div>
+        <div class="day-hour-dir" title="${esc(dirTitle)}">${arrowSvg}<span>${esc(dirLbl)}</span></div>
+        ${snowTxt ? `<div class="hour-snow">${esc(snowTxt)}</div>` : rainTxt ? `<div class="hour-rain">${weatherGlyphSvg("droplet", { size: 10 })}${esc(rainTxt)}</div>` : `<div class="hour-fl">${esc(probTxt || "—")}</div>`}
+        <div class="hour-fl${flWarm ? " is-warm" : ""}">${esc(flTxt)}</div>
+      </div>`;
+    }).join("");
+
+    return `<div class="day-hourly-panel">
+      <div class="day-hourly-head">
+        <div>
+          <span class="day-hourly-title">${esc(dayLabel)} — Hourly Forecast</span>
+          <span class="day-hourly-summary"> · ${esc(summaryParts.join(" · "))}</span>
+        </div>
+        <button type="button" class="btn btn-sm" data-close-day-hourly="1" aria-label="Close hourly forecast">Close</button>
+      </div>
+      ${!hasWindData ? `<div class="meta-line">Hourly wind data missing from cached forecast — tap Refresh to fetch wind speed, gusts &amp; direction.</div>` : ""}
+      <div class="day-hourly-scroll">${cells}</div>
+    </div>`;
+  }
+
+  function bindDayHourlyInteractions(body, placeId) {
+    const toggleDay = (date) => {
+      if (state.expandedForecastDay.placeId === placeId && state.expandedForecastDay.date === date) {
+        state.expandedForecastDay = { placeId: null, date: null };
+      } else {
+        state.expandedForecastDay = { placeId, date };
+      }
+      openDetail(placeId, true);
+    };
+    body.querySelectorAll("tr.day-row[data-day-date]").forEach(row => {
+      row.addEventListener("click", () => toggleDay(row.dataset.dayDate));
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          toggleDay(row.dataset.dayDate);
+        }
+      });
+    });
+    body.querySelectorAll("[data-close-day-hourly]").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.expandedForecastDay = { placeId: null, date: null };
+        openDetail(placeId, true);
+      });
+    });
+  }
+
   // Open Detail Page
   async function openDetail(id, preserveScroll = false) {
     const place = state.places.find(p => p.id === id);
@@ -1638,8 +1734,11 @@
     document.getElementById("detailTitle").textContent = place.name;
     document.getElementById("detailSubtitle").textContent = `${place.note ? place.note + " · " : ""}${place.lat.toFixed(4)}, ${place.lon.toFixed(4)} · ${elevFromM(om.elevM)}${distSuffix} · Model: ${MODEL_META[d.model]?.label || d.model}`;
 
+    const expandedDate = state.expandedForecastDay.placeId === id ? state.expandedForecastDay.date : null;
+    const chevronSvg = `<svg class="day-chevron" width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 2.5 8 6l-3.5 3.5"/></svg>`;
     const daysRows = om.days.map(day => {
       const [wText] = wmoInfo(day.code);
+      const isExpanded = expandedDate === day.date;
       const flText = day.avgFreezeM != null ? elevFromM(day.avgFreezeM) : "—";
       const flWarn = om.elevM != null && day.avgFreezeM != null && day.avgFreezeM > om.elevM + 100;
       const spreadTxt = (Number.isFinite(day.snowfallMinCm) && Number.isFinite(day.snowfallMaxCm))
@@ -1648,8 +1747,8 @@
       const slrTxt = day.snowfallCm > 0.05
         ? `<span title="${esc(`Temp-adjusted ~${day.slrRatio}:1: ${snowFromCm(day.slrSnowCm)} (${day.snowQuality})`)}">${day.slrRatio}:1 <span class="meta-line">${esc(snowFromCm(day.slrSnowCm, 1))}</span></span>`
         : `<span class="meta-line">—</span>`;
-      return `<tr>
-        <td><strong>${esc(U.fmtDayShort(day.date))}</strong></td>
+      const rowHtml = `<tr class="day-row${isExpanded ? " is-expanded" : ""}" data-day-date="${esc(day.date)}" tabindex="0" role="button" aria-expanded="${isExpanded}" aria-label="${esc(`${U.fmtDayShort(day.date)} hourly forecast`)}">
+        <td><span class="day-cell-inner">${chevronSvg}<strong>${esc(U.fmtDayShort(day.date))}</strong></span></td>
         <td>${wmoIconSvg(day.code, { size: 15 })} ${esc(wText)}</td>
         <td class="num">${esc(tempFromC(day.tMinC))} / ${esc(tempFromC(day.tMaxC))}</td>
         <td class="num" style="color:${day.rainRisk ? "var(--warn)" : day.snowfallCm > 0.25 ? "var(--accent)" : "var(--muted)"}; font-weight:600;">${esc(snowFromCm(day.snowfallCm))}${spreadTxt}</td>
@@ -1660,6 +1759,9 @@
         <td class="num" style="color:${flWarn ? "var(--warn)" : "var(--good)"};">${esc(flText)}</td>
         <td>${day.rainRisk ? `<span class="pill pill-warn">Rain risk</span>` : `<span class="meta-line">OK</span>`}</td>
       </tr>`;
+      return isExpanded
+        ? `${rowHtml}<tr class="day-hourly-row"><td colspan="10">${renderDayHourlyPanel(day, om)}</td></tr>`
+        : rowHtml;
     }).join("");
 
     const spotWxUrl = `https://spotwx.com/products/grib_index.php?model=hrrr&lat=${place.lat.toFixed(4)}&lon=${place.lon.toFixed(4)}&tz=America/New_York`;
@@ -1787,6 +1889,7 @@
       </div>
 
       <div class="day-table-wrap">
+        <div class="day-table-hint">Tap any day to see its hourly forecast (temp, wind speed/gust &amp; direction).</div>
         <table>
           <thead>
             <tr>
@@ -1824,6 +1927,7 @@
     backdrop.scrollTop = scrollY;
     const editAlertBtn = document.getElementById("detailAlertEditBtn");
     if (editAlertBtn) editAlertBtn.addEventListener("click", () => openPlaceModal(place));
+    bindDayHourlyInteractions(body, id);
 
     try {
       const models = await fetchModelComparison(place, om.current?.time || null);
@@ -2188,6 +2292,11 @@
     };
     state.updateSnodasOverlay = updateSnodasOverlay;
 
+    // Dedicated pane above SNODAS/overlayPane (400) and below markers (600) so radar is never obscured
+    const radarPane = map.createPane("radarPane");
+    radarPane.style.zIndex = "450";
+    radarPane.style.pointerEvents = "none";
+
     const updateRadarOverlay = () => {
       const enabled = document.getElementById("toggleRadar").checked;
       if (state.radarOverlay) {
@@ -2196,27 +2305,55 @@
       }
       if (!enabled) return;
       state.radarOverlay = L.tileLayer(NEXRAD_TILE_URL, {
-        opacity: 0.58,
+        pane: "radarPane",
+        opacity: 0.62,
         maxNativeZoom: 12,
         maxZoom: 16,
         attribution: '<a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM NEXRAD</a>'
       }).addTo(map);
     };
 
-    // Opt-in Future Radar overlay (IEM HRRR simulated reflectivity WMS, lazy-loaded)
+    // Opt-in Future Radar overlay (IEM HRRR simulated reflectivity via cached TMS, lazy-loaded)
     const frBar = document.getElementById("futureRadarBar");
     const frToggle = document.getElementById("toggleFutureRadar");
     const frPlayBtn = document.getElementById("futureRadarPlayBtn");
     const frSlider = document.getElementById("futureRadarSlider");
+    const frTicks = document.getElementById("futureRadarTicks");
     const frLabel = document.getElementById("futureRadarLabel");
     const frValid = document.getElementById("futureRadarValid");
     const frStatus = document.getElementById("futureRadarStatus");
+    const frLegend = document.getElementById("futureRadarLegend");
+    const frProdRefp = document.getElementById("frProdRefp");
+    const frProdRefd = document.getElementById("frProdRefd");
     const frState = state.futureRadar;
     const playIconSvg = `<svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2.5 1.5l7.5 4.5-7.5 4.5z"/></svg>`;
     const pauseIconSvg = `<svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="2" y="1.5" width="3" height="9" rx="0.6"/><rect x="7" y="1.5" width="3" height="9" rx="0.6"/></svg>`;
 
+    const syncFutureRadarLegend = () => {
+      if (frProdRefp) frProdRefp.classList.toggle("active", frState.product === "refp");
+      if (frProdRefd) frProdRefd.classList.toggle("active", frState.product === "refd");
+      if (!frLegend) return;
+      if (frState.product === "refd") {
+        frLegend.setAttribute("aria-label", "Reflectivity scale");
+        frLegend.innerHTML = `<span class="precip-chip">Light</span><i class="precip-dot precip-dbz" aria-hidden="true"></i><span class="precip-chip">Heavy</span>`;
+      } else {
+        frLegend.setAttribute("aria-label", "Precipitation type legend");
+        frLegend.innerHTML = `<span class="precip-chip"><i class="precip-dot precip-rain" aria-hidden="true"></i>Rain</span><span class="precip-chip"><i class="precip-dot precip-mix" aria-hidden="true"></i>Mix</span><span class="precip-chip"><i class="precip-dot precip-snow" aria-hidden="true"></i>Snow</span>`;
+      }
+    };
+
+    const syncFutureRadarTicks = () => {
+      if (!frTicks || !frState.frames.length) return;
+      const maxH = frState.frames[frState.frames.length - 1].hour;
+      const q1 = Math.max(2, Math.round(maxH / 3));
+      const q2 = Math.max(q1 + 1, Math.round((2 * maxH) / 3));
+      const vals = maxH >= 6 ? [1, q1, q2, maxH] : [1, maxH];
+      frTicks.innerHTML = vals.map(v => `<span>+${v}h</span>`).join("");
+    };
+
     const updateFutureRadarUi = () => {
       const frame = frState.frames[frState.index] || null;
+      const meta = frState.initMetaByProduct[frState.product] || null;
       if (frSlider && frame) {
         frSlider.value = String(frame.hour);
       }
@@ -2224,7 +2361,7 @@
         frLabel.textContent = frame ? frame.label : "+1h";
       }
       if (frValid) {
-        frValid.textContent = frame?.validLabel ? `~${frame.validLabel}` : "";
+        frValid.textContent = frame?.validLabel ? `~${frame.validLabel}` : "\u00a0";
       }
       if (frPlayBtn) {
         frPlayBtn.innerHTML = frState.playing ? `${pauseIconSvg} Pause` : `${playIconSvg} Play`;
@@ -2234,17 +2371,22 @@
       if (frStatus && FR) {
         const txt = FR.formatRadarStatus({
           hour: frame?.hour,
+          forecastHour: frame?.forecastHour,
           validLabel: frame?.validLabel,
+          initLabel: meta?.initLabel,
+          product: frState.product,
           loading: frState.loading,
           errorState: frState.errorState,
           frameCount: frState.frames.length
         });
-        frStatus.textContent = frState.loading || frState.errorState !== "ok" ? txt : "";
+        // Always populate single-line fixed-height status row so bar elements never shift/bounce
+        frStatus.textContent = txt;
         frStatus.title = txt;
         frStatus.classList.toggle("is-loading", frState.loading && frState.errorState === "ok");
         frStatus.classList.toggle("is-degraded", frState.errorState === "degraded");
         frStatus.classList.toggle("is-unavailable", frState.errorState === "unavailable");
       }
+      syncFutureRadarLegend();
     };
 
     const clearFutureRadarTimers = () => {
@@ -2294,6 +2436,7 @@
       if (!FR || !frState.enabled || !frState.frames.length) return;
       const safeIdx = Math.max(0, Math.min(frState.frames.length - 1, idx));
       const frame = frState.frames[safeIdx];
+      const prodMeta = FR.PRODUCTS[FR.normalizeProduct(frState.product)];
       frState.index = safeIdx;
       const seq = ++frState.seq;
       const startedAt = Date.now();
@@ -2319,10 +2462,14 @@
       let tileErrors = 0;
       let settled = false;
 
-      const nextLayer = L.tileLayer.wms(
-        FR.IEM_HRRR_WMS_URL,
-        FR.getWmsParams(frame.hour, { pane: "overlayPane" })
-      );
+      const tileUrl = frame.tileUrl || FR.getTileUrlTemplate(prodMeta.key, frame.minutes);
+      const nextLayer = L.tileLayer(tileUrl, {
+        pane: "radarPane",
+        opacity: 0.68,
+        maxNativeZoom: 8,
+        maxZoom: 14,
+        attribution: prodMeta.attribution
+      });
 
       const finishFrame = (fromTimeout = false) => {
         if (settled || seq !== frState.seq || !frState.enabled) return;
@@ -2387,7 +2534,51 @@
       frState.frameTimeout = setTimeout(() => finishFrame(true), FR.FRAME_TIMEOUT_MS);
     };
 
-    const setFutureRadarEnabled = (enabled) => {
+    const rebuildFutureRadarFrames = () => {
+      if (!FR) return;
+      const meta = frState.initMetaByProduct[frState.product] || null;
+      frState.frames = FR.buildFrames(FR.DEFAULT_MAX_HOUR, new Date(), {
+        product: frState.product,
+        initDate: meta?.initDate || null
+      });
+      frState.index = Math.max(0, Math.min(frState.frames.length - 1, frState.index));
+      if (frSlider && frState.frames.length) {
+        frSlider.min = String(frState.frames[0].hour);
+        frSlider.max = String(frState.frames[frState.frames.length - 1].hour);
+      }
+      syncFutureRadarTicks();
+    };
+
+    const fetchFutureRadarMeta = async (product) => {
+      if (!FR) return null;
+      const prod = FR.PRODUCTS[FR.normalizeProduct(product)];
+      try {
+        const text = await httpGetText(prod.metaUrl, 8000);
+        const parsed = FR.parseModelInitMeta(JSON.parse(text));
+        if (parsed) frState.initMetaByProduct[prod.key] = parsed;
+        return parsed;
+      } catch {
+        return null;
+      }
+    };
+
+    const setFutureRadarProduct = async (product) => {
+      if (!FR) return;
+      const nextProd = FR.normalizeProduct(product);
+      if (nextProd === frState.product) return;
+      frState.product = nextProd;
+      syncFutureRadarLegend();
+      if (!frState.enabled) return;
+      if (frState.playing) pauseFutureRadar();
+      if (!frState.initMetaByProduct[nextProd]) {
+        await fetchFutureRadarMeta(nextProd);
+        if (!frState.enabled || frState.product !== nextProd) return;
+      }
+      rebuildFutureRadarFrames();
+      showFutureRadarFrame(frState.index);
+    };
+
+    const setFutureRadarEnabled = async (enabled) => {
       if (!FR || !frToggle || !frBar) return;
       if (!enabled) {
         frState.seq++;
@@ -2403,22 +2594,28 @@
       }
 
       frState.enabled = true;
-      frState.frames = FR.buildFrames(FR.DEFAULT_MAX_HOUR, new Date());
-      frState.index = Math.max(0, Math.min(frState.frames.length - 1, frState.index));
-      if (frSlider) {
-        frSlider.min = String(FR.MIN_HOUR);
-        frSlider.max = String(FR.DEFAULT_MAX_HOUR);
-      }
+      frState.errorState = "ok";
       frBar.classList.remove("hidden");
       if (state.mapFullscreen) {
         setTimeout(() => map.invalidateSize(), 30);
       }
+      // Show frames immediately if metadata is cached, or align with latest HRRR run first
+      if (!frState.initMetaByProduct[frState.product]) {
+        frState.loading = true;
+        rebuildFutureRadarFrames();
+        updateFutureRadarUi();
+        await fetchFutureRadarMeta(frState.product);
+        if (!frState.enabled) return;
+      }
+      rebuildFutureRadarFrames();
       showFutureRadarFrame(frState.index);
     };
 
     if (frToggle) {
       frToggle.addEventListener("change", () => setFutureRadarEnabled(frToggle.checked));
     }
+    if (frProdRefp) frProdRefp.addEventListener("click", () => setFutureRadarProduct("refp"));
+    if (frProdRefd) frProdRefd.addEventListener("click", () => setFutureRadarProduct("refd"));
     if (frSlider) {
       frSlider.addEventListener("input", () => {
         if (!frState.enabled || !FR) return;

@@ -131,6 +131,33 @@
     return { min: Math.min(...nums), max: Math.max(...nums) };
   }
 
+  function circularMeanDeg(angles) {
+    let sinSum = 0;
+    let cosSum = 0;
+    let count = 0;
+    for (const a of (angles || [])) {
+      if (a == null || !Number.isFinite(a)) continue;
+      const rad = (a * Math.PI) / 180;
+      sinSum += Math.sin(rad);
+      cosSum += Math.cos(rad);
+      count++;
+    }
+    if (!count || (Math.abs(sinSum) < 1e-9 && Math.abs(cosSum) < 1e-9)) return null;
+    const deg = (Math.atan2(sinSum, cosSum) * 180) / Math.PI;
+    return ((deg % 360) + 360) % 360;
+  }
+
+  function windDirArrowSvg(fromDeg, opts) {
+    const o = safeSvgOpts(opts);
+    const size = Number.isFinite(o.size) && o.size > 0 ? o.size : 14;
+    if (fromDeg == null || !Number.isFinite(fromDeg)) return "";
+    // Meteorological wind direction is where wind comes FROM; arrow points WHERE it blows TO.
+    const toDeg = (((fromDeg + 180) % 360) + 360) % 360;
+    const color = o.color || "currentColor";
+    const inner = `<g transform="rotate(${toDeg.toFixed(1)} 12 12)"><path d="M12 4v15M12 4l-4.5 5M12 4l4.5 5" stroke="${color}" stroke-width="2.2"/></g>`;
+    return wrapWxSvg(inner, { ...o, size }, "wind-arrow-svg");
+  }
+
   /**
    * Temperature-adjusted Snow-to-Liquid Ratio (SLR) estimate.
    * Open-Meteo default snowfall uses ~7:1, which under-calls cold lake-effect fluff.
@@ -267,30 +294,52 @@
     return 0;
   }
 
+  function makeHourlyPoint(hTimes, hourlyFields, i) {
+    const sf = hourlyFields.snowfall?.[i];
+    const tp = hourlyFields.temperature_2m?.[i];
+    const pr = hourlyFields.precipitation?.[i];
+    const rn = hourlyFields.rain?.[i];
+    const pp = hourlyFields.precipitation_probability?.[i];
+    const fl = hourlyFields.freezing_level_height?.[i];
+    const sd = hourlyFields.snow_depth?.[i];
+    const code = hourlyFields.weather_code?.[i];
+    const ws = hourlyFields.wind_speed_10m?.[i];
+    const wg = hourlyFields.wind_gusts_10m?.[i];
+    const wd = hourlyFields.wind_direction_10m?.[i];
+    return {
+      time: hTimes[i],
+      tempC: Number.isFinite(tp) ? tp : null,
+      snowfallCm: Number.isFinite(sf) ? sf : 0,
+      precipMm: Number.isFinite(pr) ? pr : 0,
+      rainMm: Number.isFinite(rn) ? rn : null,
+      precipProb: Number.isFinite(pp) ? pp : null,
+      freezeM: Number.isFinite(fl) ? fl : null,
+      snowDepthM: Number.isFinite(sd) ? sd : null,
+      code: Number.isFinite(code) ? code : null,
+      windKmh: Number.isFinite(ws) ? ws : null,
+      gustKmh: Number.isFinite(wg) ? wg : null,
+      windDirDeg: Number.isFinite(wd) ? wd : null
+    };
+  }
+
   function extractHourlySlice(hTimes, hourlyFields, startIdx, count = 48) {
     if (!Array.isArray(hTimes) || !hTimes.length) return [];
     const end = Math.min(hTimes.length, startIdx + count);
     const out = [];
     for (let i = startIdx; i < end; i++) {
-      const sf = hourlyFields.snowfall?.[i];
-      const tp = hourlyFields.temperature_2m?.[i];
-      const pr = hourlyFields.precipitation?.[i];
-      const rn = hourlyFields.rain?.[i];
-      const pp = hourlyFields.precipitation_probability?.[i];
-      const fl = hourlyFields.freezing_level_height?.[i];
-      const sd = hourlyFields.snow_depth?.[i];
-      const code = hourlyFields.weather_code?.[i];
-      out.push({
-        time: hTimes[i],
-        tempC: Number.isFinite(tp) ? tp : null,
-        snowfallCm: Number.isFinite(sf) ? sf : 0,
-        precipMm: Number.isFinite(pr) ? pr : 0,
-        rainMm: Number.isFinite(rn) ? rn : null,
-        precipProb: Number.isFinite(pp) ? pp : null,
-        freezeM: Number.isFinite(fl) ? fl : null,
-        snowDepthM: Number.isFinite(sd) ? sd : null,
-        code: Number.isFinite(code) ? code : null
-      });
+      out.push(makeHourlyPoint(hTimes, hourlyFields, i));
+    }
+    return out;
+  }
+
+  function extractDayHourly(hTimes, hourlyFields, date) {
+    if (!Array.isArray(hTimes) || !hTimes.length || typeof date !== "string" || !date) return [];
+    const fields = hourlyFields || {};
+    const out = [];
+    for (let i = 0; i < hTimes.length; i++) {
+      if (typeof hTimes[i] === "string" && hTimes[i].startsWith(date)) {
+        out.push(makeHourlyPoint(hTimes, fields, i));
+      }
     }
     return out;
   }
@@ -498,7 +547,8 @@
         minFreezeM,
         maxFreezeM,
         avgFreezeM,
-        rainRisk
+        rainRisk,
+        hourly: extractDayHourly(hTimes, raw?.hourly || {}, date)
       });
     }
 
@@ -519,7 +569,10 @@
       precipitation_probability: raw.hourly?.precipitation_probability || [],
       freezing_level_height: raw.hourly?.freezing_level_height || [],
       snow_depth: raw.hourly?.snow_depth || [],
-      weather_code: raw.hourly?.weather_code || []
+      weather_code: raw.hourly?.weather_code || [],
+      wind_speed_10m: raw.hourly?.wind_speed_10m || [],
+      wind_gusts_10m: raw.hourly?.wind_gusts_10m || [],
+      wind_direction_10m: raw.hourly?.wind_direction_10m || []
     }, curIdx, 48);
 
     // Representative upcoming snow quality from snowfall-weighted temps (never current dry air temp)
@@ -635,6 +688,27 @@
         : ((tMaxMed != null && tMinMed != null) ? (tMaxMed + tMinMed) / 2 : null);
       const slrInfo = estimateSlr(repTempC);
 
+      const refHourly = Array.isArray(refDay.hourly) ? refDay.hourly : [];
+      const dayHourly = refHourly.map((refH, hi) => {
+        const hs = ds.map(d => d.hourly?.[hi]).filter(Boolean);
+        return {
+          ...refH,
+          tempC: median(hs.map(h => h.tempC)),
+          snowfallCm: median(hs.map(h => h.snowfallCm)) ?? 0,
+          precipMm: median(hs.map(h => h.precipMm)) ?? 0,
+          rainMm: median(hs.map(h => h.rainMm)),
+          precipProb: (() => {
+            const p = median(hs.map(h => h.precipProb));
+            return p != null ? Math.round(p) : null;
+          })(),
+          freezeM: median(hs.map(h => h.freezeM)),
+          snowDepthM: median(hs.map(h => h.snowDepthM)),
+          windKmh: median(hs.map(h => h.windKmh)),
+          gustKmh: median(hs.map(h => h.gustKmh)),
+          windDirDeg: circularMeanDeg(hs.map(h => h.windDirDeg))
+        };
+      });
+
       return {
         ...refDay,
         snowfallCm: sfMed,
@@ -661,7 +735,8 @@
         avgFreezeM: flAvgMed,
         minFreezeM: flMinMed,
         maxFreezeM: flMaxMed,
-        rainRisk
+        rainRisk,
+        hourly: dayHourly
       };
     });
 
@@ -687,7 +762,10 @@
           return p != null ? Math.round(p) : null;
         })(),
         freezeM: median(hs.map(h => h.freezeM)),
-        snowDepthM: median(hs.map(h => h.snowDepthM))
+        snowDepthM: median(hs.map(h => h.snowDepthM)),
+        windKmh: median(hs.map(h => h.windKmh)),
+        gustKmh: median(hs.map(h => h.gustKmh)),
+        windDirDeg: circularMeanDeg(hs.map(h => h.windDirDeg))
       };
     });
 
@@ -790,8 +868,10 @@
     wmoIconKey,
     wmoIconSvg,
     weatherGlyphSvg,
+    windDirArrowSvg,
     median,
     minMax,
+    circularMeanDeg,
     estimateSlr,
     weightedSnowTemp,
     computeUpcomingQuality,
@@ -799,6 +879,7 @@
     classifySnowpackDensity,
     isRainRiskDay,
     findCurrentHourIndex,
+    extractDayHourly,
     processOpenMeteo,
     filterSnowDepthSeams,
     resolveProjectedBaseM,

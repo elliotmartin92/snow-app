@@ -149,5 +149,56 @@ describe("future-radar.js", () => {
       );
       assert.equal(fr.formatRadarStatus({}), "Ready");
     });
+
+    it("includes model run init label, forecast hour tag, and product label when provided", () => {
+      assert.equal(
+        fr.formatRadarStatus({ hour: 1, forecastHour: 3, initLabel: "20Z", product: "refp", loading: false, errorState: "ok" }),
+        "Precip Type +1h · 20Z run · F03"
+      );
+      assert.equal(
+        fr.formatRadarStatus({ hour: 4, forecastHour: 6, initLabel: "20Z", product: "refd", loading: false, errorState: "ok" }),
+        "Composite dBZ +4h · 20Z run · F06"
+      );
+    });
+  });
+
+  describe("TMS helpers & model_init_utc alignment", () => {
+    it("builds cached IEM TMS tile URLs for REFP and REFD", () => {
+      assert.equal(
+        fr.getTileUrlTemplate("refp", 60),
+        "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFP-F0060-0/{z}/{x}/{y}.png"
+      );
+      assert.equal(
+        fr.getTileUrlTemplate("refd", 360),
+        "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFD-F0360-0/{z}/{x}/{y}.png"
+      );
+      assert.equal(
+        fr.getTileUrlTemplate("invalid", 120),
+        "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/hrrr::REFP-F0120-0/{z}/{x}/{y}.png"
+      );
+    });
+
+    it("parses model_init_utc metadata safely", () => {
+      const parsed = fr.parseModelInitMeta({ model_init_utc: "2026-12-29T20:00:00Z" });
+      assert.equal(parsed.initLabel, "20Z");
+      assert.equal(parsed.initIso, "2026-12-29T20:00:00.000Z");
+      assert.equal(fr.parseModelInitMeta({}), null);
+      assert.equal(fr.parseModelInitMeta({ model_init_utc: "not-a-date" }), null);
+    });
+
+    it("aligns frames to the first upcoming hour when initDate is older than now", () => {
+      const initDate = new Date("2026-12-29T20:00:00Z");
+      const now = new Date("2026-12-29T22:40:00Z"); // 2.67h after init -> F03 is first future frame
+      const frames = fr.buildFrames(18, now, { initDate, product: "refd" });
+      assert.equal(frames.length, 16); // F03..F18
+      assert.equal(frames[0].hour, 1);
+      assert.equal(frames[0].forecastHour, 3);
+      assert.equal(frames[0].minutes, 180);
+      assert.equal(frames[0].layer, "refp_0180");
+      assert.equal(frames[0].validIso, "2026-12-29T23:00:00.000Z");
+      assert.ok(frames[0].tileUrl.includes("hrrr::REFD-F0180-0"));
+      assert.equal(frames[15].forecastHour, 18);
+      assert.equal(frames[15].minutes, 1080);
+    });
   });
 });
