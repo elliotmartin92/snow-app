@@ -206,6 +206,8 @@
     .btn-danger:hover { background: rgba(239, 111, 108, 0.22); }
 
     .btn-sm { padding: 5px 9px; font-size: 12.5px; }
+    .map-jump-btn { gap: 5px; min-height: 30px; padding: 5px 9px; white-space: nowrap; flex-shrink: 0; }
+    .map-jump-btn svg { flex-shrink: 0; }
 
     /* Notice Banner */
     .notice {
@@ -946,10 +948,30 @@
       background: rgba(245, 166, 35, 0.1);
     }
     .hour-time { font-size: 10.5px; color: var(--muted); font-weight: 600; }
-    .hour-icon { font-size: 14px; line-height: 1.1; }
+    .wx-icon {
+      display: inline-block;
+      vertical-align: -0.18em;
+      flex-shrink: 0;
+      line-height: 1;
+    }
+    .hour-icon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 20px;
+      line-height: 1;
+    }
+    .hour-icon .wx-icon { display: block; vertical-align: middle; }
     .hour-temp { font-size: 11.5px; font-weight: 600; color: var(--snow); }
     .hour-snow { font-size: 10.5px; color: var(--accent); font-weight: 600; }
-    .hour-rain { font-size: 10px; color: var(--warn); }
+    .hour-rain {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-size: 10px;
+      color: var(--warn);
+    }
     .hour-fl { font-size: 9.5px; color: var(--dim); }
     .hour-fl.is-warm { color: var(--warn); font-weight: 600; }
 
@@ -1035,6 +1057,116 @@
       border: 1px solid rgba(255, 255, 255, 0.16);
     }
 
+    /* Future Radar Control Bar */
+    .future-radar-bar {
+      padding: 8px 14px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-2);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 12px;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .future-radar-play {
+      min-width: 74px;
+      justify-content: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .future-radar-play[aria-pressed="true"] {
+      background: var(--accent-strong);
+      border-color: #3f9cd4;
+      color: #fff;
+    }
+
+    .future-radar-scrub {
+      flex: 1 1 200px;
+      min-width: 150px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .future-radar-scrub input[type="range"] {
+      width: 100%;
+      margin: 0;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .future-radar-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10px;
+      color: var(--dim);
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+
+    .future-radar-meta {
+      display: flex;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 6px 8px;
+      min-width: 0;
+    }
+
+    .future-radar-frame {
+      font-family: "Barlow Condensed", sans-serif;
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--snow);
+      font-variant-numeric: tabular-nums;
+      min-width: 34px;
+    }
+
+    .future-radar-valid {
+      color: var(--muted);
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
+
+    .future-radar-status {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .future-radar-status.is-loading { color: var(--accent); }
+    .future-radar-status.is-degraded { color: var(--warn); }
+    .future-radar-status.is-unavailable { color: #ff9c9a; font-weight: 500; }
+
+    .future-radar-precip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      margin-left: auto;
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+
+    .precip-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .precip-dot {
+      display: inline-block;
+      width: 14px;
+      height: 6px;
+      border-radius: 99px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    .precip-rain { background: linear-gradient(90deg, #32cd32, #fede00, #e63946); }
+    .precip-mix { background: linear-gradient(90deg, #e07be0, #c84b9e); }
+    .precip-snow { background: linear-gradient(90deg, #7ec8f2, #1d4ed8); }
+
     /* Footer */
     .footer {
       margin-top: 18px;
@@ -1095,6 +1227,12 @@
       max-width: 960px;
       margin: 0 auto;
       min-width: 0;
+    }
+
+    .detail-page-head-inner .controls {
+      flex-shrink: 0;
+      flex-wrap: nowrap;
+      gap: 6px;
     }
 
     .detail-page-heading {
@@ -1502,6 +1640,7 @@
       .wrap { padding: 10px 10px 42px; }
       .cam-chip, .map-chip { min-height: 30px; padding: 4px 10px; font-size: 11px; }
       .table-map-btn { width: 32px; height: 32px; }
+      .map-jump-btn { min-height: 32px; padding: 5px 8px; }
       .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .cards { grid-template-columns: minmax(0, 1fr); }
       .tours-zone-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1513,6 +1652,8 @@
       .form-row { grid-template-columns: 1fr; }
       .map-card.is-fullscreen .map-head { padding: 8px 10px; }
       .map-card.is-fullscreen .map-head h2 { font-size: 1.05rem; }
+      .future-radar-bar { padding: 8px 10px; gap: 6px 10px; }
+      .future-radar-precip { margin-left: 0; }
       .detail-page-head { padding: calc(8px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px)); }
       .detail-page-head-inner { gap: 8px; }
       .detail-page-heading h2 { font-size: 1.3rem; }
@@ -1687,6 +1828,10 @@
             Live Radar (NEXRAD)
           </label>
           <label class="btn btn-sm" style="gap:6px; cursor:pointer;">
+            <input type="checkbox" id="toggleFutureRadar">
+            Future Radar (HRRR)
+          </label>
+          <label class="btn btn-sm" style="gap:6px; cursor:pointer;">
             <input type="checkbox" id="toggleTours" checked>
             Tour Routes
           </label>
@@ -1698,6 +1843,28 @@
         </div>
       </div>
       <div id="map"></div>
+      <div id="futureRadarBar" class="future-radar-bar hidden" aria-label="Future radar controls">
+        <button type="button" class="btn btn-sm future-radar-play" id="futureRadarPlayBtn" aria-pressed="false" aria-label="Play future radar loop"><svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2.5 1.5l7.5 4.5-7.5 4.5z"/></svg> Play</button>
+        <div class="future-radar-scrub">
+          <input type="range" id="futureRadarSlider" min="1" max="18" step="1" value="1" aria-label="Future radar forecast hour">
+          <div class="future-radar-ticks" aria-hidden="true">
+            <span>+1h</span>
+            <span>+6h</span>
+            <span>+12h</span>
+            <span>+18h</span>
+          </div>
+        </div>
+        <div class="future-radar-meta">
+          <span class="future-radar-frame" id="futureRadarLabel">+1h</span>
+          <span class="future-radar-valid" id="futureRadarValid"></span>
+          <span class="future-radar-status" id="futureRadarStatus" role="status" aria-live="polite"></span>
+        </div>
+        <div class="future-radar-precip" aria-label="Precipitation type legend">
+          <span class="precip-chip"><i class="precip-dot precip-rain" aria-hidden="true"></i>Rain</span>
+          <span class="precip-chip"><i class="precip-dot precip-mix" aria-hidden="true"></i>Mix</span>
+          <span class="precip-chip"><i class="precip-dot precip-snow" aria-hidden="true"></i>Snow</span>
+        </div>
+      </div>
       <div class="map-legend">
         <div class="legend-ramp">
           <span>NOAA Snow Depth:</span>
@@ -1712,7 +1879,7 @@
     <!-- Footer -->
     <footer class="footer">
       <div>
-        Data: <a href="https://www.nohrsc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NOHRSC SNODAS</a> (US public domain), <a href="https://api.weather.gov/" target="_blank" rel="noopener">NWS Active Alerts</a>, <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM NEXRAD Radar</a>, <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (free non-commercial API), &amp; official resort reports (<a href="https://www.bristolmountain.com/conditions/" target="_blank" rel="noopener">Bristol Mountain</a>, <a href="https://www.holidayvalley.com/snow-report/" target="_blank" rel="noopener">Holiday Valley</a>).
+        Data: <a href="https://www.nohrsc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NOHRSC SNODAS</a> (US public domain), <a href="https://api.weather.gov/" target="_blank" rel="noopener">NWS Active Alerts</a>, <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM NEXRAD &amp; HRRR Simulated Reflectivity</a>, <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (free non-commercial API), &amp; official resort reports (<a href="https://www.bristolmountain.com/conditions/" target="_blank" rel="noopener">Bristol Mountain</a>, <a href="https://www.holidayvalley.com/snow-report/" target="_blank" rel="noopener">Holiday Valley</a>).
         Maps: <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> &amp; <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS National Map</a> (free, no API key).
         Modeled snow depths can differ from local wind-scoured or drifted slopes.
       </div>
@@ -1737,9 +1904,9 @@
           <div class="meta-line" id="detailSubtitle"></div>
         </div>
         <div class="controls">
-          <button type="button" class="btn btn-sm" id="detailShowOnMapBtn" title="Jump to and highlight this site on the map">
+          <button type="button" class="btn btn-sm map-jump-btn" id="detailShowOnMapBtn" title="Show on map" aria-label="Show on map">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
-            <span>Show on Map</span>
+            <span>Map</span>
           </button>
           <button type="button" class="btn btn-sm" id="editFromDetailBtn">Edit Pin</button>
         </div>
@@ -1856,7 +2023,10 @@
           <div class="meta-line" id="tourDetailSubtitle"></div>
         </div>
         <div class="controls">
-          <button type="button" class="btn btn-sm" id="tourShowOnMapBtn">Show on Map</button>
+          <button type="button" class="btn btn-sm map-jump-btn" id="tourShowOnMapBtn" title="Show route on map" aria-label="Show route on map">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+            <span>Map</span>
+          </button>
         </div>
       </div>
     </header>
@@ -1871,6 +2041,7 @@
   <script src="js/alerts.js"></script>
   <script src="js/routes-data.js"></script>
   <script src="js/tours.js"></script>
+  <script src="js/future-radar.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

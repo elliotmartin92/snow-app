@@ -21,38 +21,101 @@
   };
 
   const WMO = {
-    0: ["Clear", "☀"],
-    1: ["Mostly clear", "🌤"],
-    2: ["Partly cloudy", "⛅"],
-    3: ["Overcast", "☁"],
-    45: ["Fog", "🌫"],
-    48: ["Rime fog", "🌫"],
-    51: ["Light drizzle", "🌦"],
-    53: ["Drizzle", "🌦"],
-    55: ["Heavy drizzle", "🌧"],
-    56: ["Freezing drizzle", "🧊"],
-    57: ["Heavy frz. drizzle", "🧊"],
-    61: ["Light rain", "🌧"],
-    63: ["Rain", "🌧"],
-    65: ["Heavy rain", "🌧"],
-    66: ["Freezing rain", "🧊"],
-    67: ["Heavy frz. rain", "🧊"],
-    71: ["Light snow", "🌨"],
-    73: ["Snow", "❄"],
-    75: ["Heavy snow", "❄"],
-    77: ["Snow grains", "🌨"],
-    80: ["Rain showers", "🌦"],
-    81: ["Rain showers", "🌧"],
-    82: ["Heavy showers", "⛈"],
-    85: ["Snow showers", "🌨"],
-    86: ["Heavy snow shwrs", "❄"],
-    95: ["Thunderstorm", "⛈"],
-    96: ["T-storm w/ hail", "⛈"],
-    99: ["Heavy hail storm", "⛈"]
+    0: ["Clear", "clear"],
+    1: ["Mostly clear", "mostly-clear"],
+    2: ["Partly cloudy", "partly-cloudy"],
+    3: ["Overcast", "cloudy"],
+    45: ["Fog", "fog"],
+    48: ["Rime fog", "fog"],
+    51: ["Light drizzle", "drizzle"],
+    53: ["Drizzle", "drizzle"],
+    55: ["Heavy drizzle", "rain"],
+    56: ["Freezing drizzle", "sleet"],
+    57: ["Heavy frz. drizzle", "sleet"],
+    61: ["Light rain", "rain"],
+    63: ["Rain", "rain"],
+    65: ["Heavy rain", "rain"],
+    66: ["Freezing rain", "sleet"],
+    67: ["Heavy frz. rain", "sleet"],
+    71: ["Light snow", "snow-light"],
+    73: ["Snow", "snow"],
+    75: ["Heavy snow", "snow"],
+    77: ["Snow grains", "snow-light"],
+    80: ["Rain showers", "drizzle"],
+    81: ["Rain showers", "rain"],
+    82: ["Heavy showers", "storm"],
+    85: ["Snow showers", "snow-light"],
+    86: ["Heavy snow shwrs", "snow"],
+    95: ["Thunderstorm", "storm"],
+    96: ["T-storm w/ hail", "storm"],
+    99: ["Heavy hail storm", "storm"]
   };
 
+  const UPPER_CLOUD_PATH = `<path d="M6.5 14h11a3.2 3.2 0 0 0 0-6.4h-.2A5 5 0 0 0 8.2 7a3.8 3.8 0 0 0-1.7 7z" stroke="#9fb3c8" stroke-width="1.9" fill="rgba(159,179,200,0.2)"/>`;
+
+  const WMO_SVG_PATHS = {
+    clear: `<circle cx="12" cy="12" r="4.2" stroke="#f5c76b" stroke-width="2" fill="rgba(245,199,107,0.18)"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6" stroke="#f5c76b" stroke-width="2"/>`,
+    "mostly-clear": `<circle cx="9.2" cy="9.2" r="3.4" stroke="#f5c76b" stroke-width="1.9" fill="rgba(245,199,107,0.18)"/><path d="M9.2 3v1.4M3 9.2h1.4M4.8 4.8l1 1M13.6 4.8l-1 1" stroke="#f5c76b" stroke-width="1.8"/><path d="M11 19h7a3.1 3.1 0 0 0 .3-6.2 4.2 4.2 0 0 0-7.8-1.1A3.1 3.1 0 0 0 11 19z" stroke="#9fb3c8" stroke-width="1.9" fill="rgba(159,179,200,0.2)"/>`,
+    "partly-cloudy": `<path d="M6.8 10.6a3.4 3.4 0 0 1 6-2.1" stroke="#f5c76b" stroke-width="1.9"/><path d="M9.8 2.8v1.4M4.8 4.8l1 1M2.8 10.2h1.4" stroke="#f5c76b" stroke-width="1.8"/><path d="M6.5 18.5h11a3.5 3.5 0 0 0 0-7h-.25A5.5 5.5 0 0 0 7.2 10.8a4 4 0 0 0-.7 7.7z" stroke="#9fb3c8" stroke-width="1.9" fill="rgba(159,179,200,0.2)"/>`,
+    cloudy: `<path d="M6.5 18.5h11a3.5 3.5 0 0 0 0-7h-.25A5.5 5.5 0 0 0 7.2 10.8a4 4 0 0 0-.7 7.7z" stroke="#9fb3c8" stroke-width="1.9" fill="rgba(159,179,200,0.22)"/>`,
+    fog: `<path d="M6.5 12h11a3 3 0 0 0 0-6h-.2a4.4 4.4 0 0 0-8.1-.6A3.4 3.4 0 0 0 6.5 12z" stroke="#9fb3c8" stroke-width="1.8" fill="rgba(159,179,200,0.16)"/><path d="M4 15.5h16M6 18.5h12M8.5 21.3h7" stroke="#9fb3c8" stroke-width="1.9"/>`,
+    drizzle: `${UPPER_CLOUD_PATH}<path d="M9.2 17l-1 3.2M15 17l-1 3.2" stroke="#5ca8e6" stroke-width="2"/>`,
+    rain: `${UPPER_CLOUD_PATH}<path d="M8.5 16.5l-1.2 4M12.5 16.5l-1.2 4M16.5 16.5l-1.2 4" stroke="#5ca8e6" stroke-width="2"/>`,
+    sleet: `${UPPER_CLOUD_PATH}<path d="M8.5 16.5l-1 3.6M15.6 16.5l-1 3.6" stroke="#5ca8e6" stroke-width="2"/><polygon points="12,15.8 13.7,18.2 12,20.6 10.3,18.2" fill="#7ec8f2" stroke="#7ec8f2" stroke-width="0.8"/>`,
+    "snow-light": `${UPPER_CLOUD_PATH}<circle cx="8.5" cy="17.8" r="1.3" fill="#7ec8f2"/><circle cx="12.2" cy="20.1" r="1.3" fill="#7ec8f2"/><circle cx="15.8" cy="17.8" r="1.3" fill="#7ec8f2"/>`,
+    snow: `<path d="M12 3v18M19.8 7.5 4.2 16.5M19.8 16.5 4.2 7.5M10 4.5 12 6.5l2-2M17.5 6.5l-.7 2.7 2.7.7M19.5 14l-2.7.7.7 2.7M14 19.5l-2-2-2 2M6.5 17.5l.7-2.7-2.7-.7M4.5 10l2.7-.7L6.5 6.5" stroke="#7ec8f2" stroke-width="2"/>`,
+    storm: `${UPPER_CLOUD_PATH}<path d="M13 13.5l-3.2 4.8h3.4l-1.2 4.2 4.2-5.4h-3.4z" fill="#f5a623" stroke="#f5a623" stroke-width="1"/>`,
+    unknown: `<circle cx="12" cy="12" r="4" stroke="#9fb3c8" stroke-width="2"/>`
+  };
+
+  function safeSvgOpts(opts) {
+    if (typeof opts === "number") return { size: opts, className: "", color: "" };
+    const o = opts && typeof opts === "object" ? opts : {};
+    return {
+      size: o.size,
+      className: typeof o.className === "string" ? o.className.replace(/[^a-zA-Z0-9_\-\s]/g, "").trim() : "",
+      color: typeof o.color === "string" && /^(currentColor|#[0-9a-fA-F]{3,8}|var\(--[a-zA-Z0-9-]+\))$/.test(o.color) ? o.color : ""
+    };
+  }
+
+  function wrapWxSvg(inner, opts, extraClass) {
+    const o = safeSvgOpts(opts);
+    const size = Number.isFinite(o.size) && o.size > 0 ? o.size : 16;
+    const classes = ["wx-icon", extraClass, o.className].filter(Boolean).join(" ");
+    return `<svg class="${classes}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${inner}</svg>`;
+  }
+
   function wmoInfo(code) {
-    return WMO[code] || ["Unknown", "•"];
+    return Object.prototype.hasOwnProperty.call(WMO, code) ? WMO[code] : ["Unknown", "unknown"];
+  }
+
+  function wmoIconKey(code) {
+    return wmoInfo(code)[1];
+  }
+
+  function wmoIconSvg(code, opts) {
+    const key = wmoIconKey(code);
+    const inner = WMO_SVG_PATHS[key] || WMO_SVG_PATHS.unknown;
+    return wrapWxSvg(inner, opts, `wx-icon--${key}`);
+  }
+
+  function weatherGlyphSvg(name, opts) {
+    const o = safeSvgOpts(opts);
+    const key = typeof name === "string" ? name : "";
+    let inner = "";
+    if (key === "droplet") {
+      const c = o.color || "#5ca8e6";
+      inner = `<path d="M12 3.5c0 0-6.2 6.9-6.2 11.4a6.2 6.2 0 0 0 12.4 0C18.2 10.4 12 3.5 12 3.5z" fill="${c}" fill-opacity="0.24" stroke="${c}" stroke-width="2"/>`;
+    } else if (key === "warning") {
+      const c = o.color || "currentColor";
+      inner = `<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" stroke="${c}" stroke-width="2" fill="${c}" fill-opacity="0.16"/><path d="M12 9v4.5M12 17h.01" stroke="${c}" stroke-width="2.1"/>`;
+    } else if (key === "bell") {
+      const c = o.color || "currentColor";
+      inner = `<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" stroke="${c}" stroke-width="2"/><path d="M13.73 21a2 2 0 0 1-3.46 0" stroke="${c}" stroke-width="2"/>`;
+    } else {
+      inner = WMO_SVG_PATHS.unknown;
+    }
+    return wrapWxSvg(inner, o, `wx-icon--${key || "unknown"}`);
   }
 
   function median(values) {
@@ -724,6 +787,9 @@
     MODEL_META,
     WMO,
     wmoInfo,
+    wmoIconKey,
+    wmoIconSvg,
+    weatherGlyphSvg,
     median,
     minMax,
     estimateSlr,

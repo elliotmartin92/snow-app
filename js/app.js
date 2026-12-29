@@ -6,6 +6,7 @@
   const A = window.SnowBaseAlerts;
   const R = window.SnowBaseRoutesData || { zones: [], routes: [] };
   const T = window.SnowBaseTours;
+  const FR = window.SnowBaseFutureRadar;
 
   const STORAGE_KEY = "snowbase_places_v1";
   const PREFS_KEY = "snowbase_prefs_v1";
@@ -146,6 +147,19 @@
     probeMarker: null,
     snodasOverlay: null,
     radarOverlay: null,
+    futureRadar: {
+      enabled: false,
+      playing: false,
+      frames: [],
+      index: 0,
+      activeLayer: null,
+      pendingLayer: null,
+      timer: null,
+      frameTimeout: null,
+      seq: 0,
+      errorState: "ok",
+      loading: false
+    },
     updateSnodasOverlay: null,
     baseLayers: {}
   };
@@ -171,6 +185,8 @@
   const precipFromMm = (mm) => U.precipFromMm(mm, isImp());
   const distFromKm = (km) => U.distFromKm(km, isImp());
   const wmoInfo = M.wmoInfo;
+  const wmoIconSvg = M.wmoIconSvg;
+  const weatherGlyphSvg = M.weatherGlyphSvg;
   const normalizeAlertRule = A.normalizeAlertRule;
   const evaluateAlertRule = A.evaluateAlertRule;
 
@@ -1137,7 +1153,7 @@
       const placeList = [...x.places];
       const where = placeList.length <= 3 ? placeList.join(", ") : `${placeList.slice(0, 3).join(", ")} +${placeList.length - 3}`;
       const exp = x.expires ? ` (until ${new Date(x.expires).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })})` : "";
-      return `<span>⚠ <strong>${esc(x.event)}</strong>: ${esc(where)}${esc(exp)}</span>`;
+      return `<span>${weatherGlyphSvg("warning", { size: 14, color: "#f5a623" })} <strong>${esc(x.event)}</strong>: ${esc(where)}${esc(exp)}</span>`;
     });
     el.classList.remove("hidden");
     el.innerHTML = items.join(" &nbsp;·&nbsp; ");
@@ -1205,7 +1221,7 @@
       const sn = d.snodas;
       const rp = d.resort;
       const nwsAlerts = d.nwsAlerts || [];
-      const [, curIcon] = wmoInfo(om.current.code);
+      const curIconSvg = wmoIconSvg(om.current.code, { size: 14 });
       const today = om.days[0];
       const badge = om.snow48Cm >= 5.0
         ? `<span class="pill pill-fresh">+${esc(snowFromCm(om.snow48Cm))} / 48h</span>`
@@ -1213,10 +1229,10 @@
           ? `<span class="pill pill-snow">${esc(snowFromCm(om.totalSnow10Cm))} / 10d</span>`
           : om.rainRiskDays > 0
             ? `<span class="pill pill-warn">${om.rainRiskDays} rain risk</span>`
-            : `<span class="pill pill-muted">${esc(tempFromC(om.current.tempC))} ${curIcon}</span>`;
+            : `<span class="pill pill-muted">${esc(tempFromC(om.current.tempC))} ${curIconSvg}</span>`;
 
       const nwsChipHtml = nwsAlerts.length
-        ? `<span class="pill pill-bad" title="${esc(nwsAlerts[0].headline)}">⚠ ${esc(nwsAlerts[0].event)}${nwsAlerts.length > 1 ? ` +${nwsAlerts.length - 1}` : ""}</span>`
+        ? `<span class="pill pill-bad" title="${esc(nwsAlerts[0].headline)}">${weatherGlyphSvg("warning", { size: 11 })} ${esc(nwsAlerts[0].event)}${nwsAlerts.length > 1 ? ` +${nwsAlerts.length - 1}` : ""}</span>`
         : "";
 
       const slrWindowLabel = om.upcomingQualityWindow === "10d" ? "Next snow" : "New snow (48h)";
@@ -1263,7 +1279,7 @@
         : "";
       const al = evaluateAlertRule(p, d);
       const alertChipHtml = al.enabled
-        ? `<span class="pill ${al.triggered ? "pill-alert" : "pill-alert-idle"}" title="${esc(`Alert: >${depthFromIn(al.rule.minSnow48In, 1)}/48h when base ≥ ${depthFromIn(al.rule.minBaseIn, 1)} (${al.statusText})`)}">${al.triggered ? "🔔 Alert Ready" : "🔔 Alert On"}</span>`
+        ? `<span class="pill ${al.triggered ? "pill-alert" : "pill-alert-idle"}" title="${esc(`Alert: >${depthFromIn(al.rule.minSnow48In, 1)}/48h when base ≥ ${depthFromIn(al.rule.minBaseIn, 1)} (${al.statusText})`)}">${weatherGlyphSvg("bell", { size: 11 })} ${al.triggered ? "Alert Ready" : "Alert On"}</span>`
         : "";
 
       const snow10Summary = om.isEnsemble
@@ -1310,7 +1326,7 @@
         </div>
 
         <div class="card-foot">
-          <span>${curIcon} ${esc(tempFromC(om.current.tempC))} · Wind ${esc(windFromKmh(om.current.windKmh))} ${esc(U.compass(om.current.windDir))} (g ${esc(windFromKmh(om.current.gustKmh))})</span>
+          <span>${wmoIconSvg(om.current.code, { size: 15 })} ${esc(tempFromC(om.current.tempC))} · Wind ${esc(windFromKmh(om.current.windKmh))} ${esc(U.compass(om.current.windDir))} (g ${esc(windFromKmh(om.current.gustKmh))})</span>
           <span>${today?.sunrise ? `${esc(U.fmtTime(today.sunrise))}–${esc(U.fmtTime(today.sunset))}` : ""}</span>
         </div>
       </article>`;
@@ -1335,7 +1351,7 @@
       const peakText = om.peakDay && om.peakDay.snowfallCm > 0.1
         ? `${U.fmtDayShort(om.peakDay.date)} (${snowFromCm(om.peakDay.snowfallCm)})`
         : "—";
-      const nwsTag = d.nwsAlerts?.length ? ` <span class="pill pill-bad" title="${esc(d.nwsAlerts[0].event)}">⚠</span>` : "";
+      const nwsTag = d.nwsAlerts?.length ? ` <span class="pill pill-bad" title="${esc(d.nwsAlerts[0].event)}">${weatherGlyphSvg("warning", { size: 11 })}</span>` : "";
       const snow10Txt = om.isEnsemble
         ? `${snowFromCm(om.totalSnow10Cm)} <span class="meta-line">(${snowRangeFromCm(om.totalSnow10MinCm, om.totalSnow10MaxCm, 0)})</span>`
         : esc(snowFromCm(om.totalSnow10Cm));
@@ -1542,7 +1558,7 @@
     const hrs = om.hourly48 || [];
     if (!hrs.length) return "";
     const cells = hrs.map((h, i) => {
-      const [, icon] = wmoInfo(h.code ?? 0);
+      const iconSvg = wmoIconSvg(h.code ?? 0, { size: 18 });
       const isRain = (h.rainMm != null ? h.rainMm > 0.2 : (h.precipMm > 0.2 && h.snowfallCm < 0.05 && (h.tempC ?? 0) > 1));
       const isSnow = h.snowfallCm >= 0.05;
       const flWarm = om.elevM != null && h.freezeM != null && h.freezeM > om.elevM + 100;
@@ -1552,15 +1568,15 @@
       const timeTxt = i === 0 ? "Now" : `${dayLabel}${U.fmtHourShort(h.time)}`;
       const snowTxt = isSnow ? snowFromCm(h.snowfallCm, 1) : "—";
       const precipTxt = isRain
-        ? `💧${precipFromMm(h.rainMm ?? h.precipMm)}`
+        ? precipFromMm(h.rainMm ?? h.precipMm)
         : (h.precipProb != null && h.precipProb >= 20 ? `${h.precipProb}%` : "");
       const flTxt = h.freezeM != null ? `${Math.round(elevNumFromM(h.freezeM)).toLocaleString()}${elevUnit()}` : "—";
       return `<div class="hour-cell${isSnow ? " is-snow" : isRain ? " is-rain" : ""}" title="${esc(`${h.time} · ${tempFromC(h.tempC)} · Snow ${snowFromCm(h.snowfallCm)} · Precip ${precipFromMm(h.precipMm)} · Freeze ${elevFromM(h.freezeM)}`)}">
         <div class="hour-time">${esc(timeTxt)}</div>
-        <div class="hour-icon">${icon}</div>
+        <div class="hour-icon">${iconSvg}</div>
         <div class="hour-temp">${esc(tempFromC(h.tempC))}</div>
         <div class="hour-snow">${esc(snowTxt)}</div>
-        ${precipTxt ? `<div class="${isRain ? "hour-rain" : "hour-fl"}">${esc(precipTxt)}</div>` : `<div class="hour-fl">&nbsp;</div>`}
+        ${precipTxt ? `<div class="${isRain ? "hour-rain" : "hour-fl"}">${isRain ? weatherGlyphSvg("droplet", { size: 10 }) : ""}${esc(precipTxt)}</div>` : `<div class="hour-fl">&nbsp;</div>`}
         <div class="hour-fl${flWarm ? " is-warm" : ""}">${esc(flTxt)}</div>
       </div>`;
     }).join("");
@@ -1623,7 +1639,7 @@
     document.getElementById("detailSubtitle").textContent = `${place.note ? place.note + " · " : ""}${place.lat.toFixed(4)}, ${place.lon.toFixed(4)} · ${elevFromM(om.elevM)}${distSuffix} · Model: ${MODEL_META[d.model]?.label || d.model}`;
 
     const daysRows = om.days.map(day => {
-      const [wText, wIcon] = wmoInfo(day.code);
+      const [wText] = wmoInfo(day.code);
       const flText = day.avgFreezeM != null ? elevFromM(day.avgFreezeM) : "—";
       const flWarn = om.elevM != null && day.avgFreezeM != null && day.avgFreezeM > om.elevM + 100;
       const spreadTxt = (Number.isFinite(day.snowfallMinCm) && Number.isFinite(day.snowfallMaxCm))
@@ -1634,12 +1650,12 @@
         : `<span class="meta-line">—</span>`;
       return `<tr>
         <td><strong>${esc(U.fmtDayShort(day.date))}</strong></td>
-        <td>${wIcon} ${esc(wText)}</td>
+        <td>${wmoIconSvg(day.code, { size: 15 })} ${esc(wText)}</td>
+        <td class="num">${esc(tempFromC(day.tMinC))} / ${esc(tempFromC(day.tMaxC))}</td>
         <td class="num" style="color:${day.rainRisk ? "var(--warn)" : day.snowfallCm > 0.25 ? "var(--accent)" : "var(--muted)"}; font-weight:600;">${esc(snowFromCm(day.snowfallCm))}${spreadTxt}</td>
         <td class="num">${slrTxt}</td>
         <td class="num" title="${esc(Number.isFinite(day.rawEndDepthM) ? `Raw OM depth: ${depthFromM(day.rawEndDepthM)}` : "")}">${esc(depthFromM(projectedDayDepthM(day, sn)))}</td>
         <td class="num">${esc(precipFromMm(day.precipMm))}${day.precipProb != null ? ` <span class="meta-line">${day.precipProb}%</span>` : ""}</td>
-        <td class="num">${esc(tempFromC(day.tMinC))} / ${esc(tempFromC(day.tMaxC))}</td>
         <td class="num">${esc(windFromKmh(day.windMaxKmh))} <span class="meta-line">g ${esc(windFromKmh(day.gustMaxKmh))}</span></td>
         <td class="num" style="color:${flWarn ? "var(--warn)" : "var(--good)"};">${esc(flText)}</td>
         <td>${day.rainRisk ? `<span class="pill pill-warn">Rain risk</span>` : `<span class="meta-line">OK</span>`}</td>
@@ -1653,7 +1669,7 @@
     const nwsDetailHtml = nwsAlerts.length
       ? `<div class="nws-detail-panel">
           <div class="chart-title" style="margin-bottom:0;">
-            <h3 style="color:#ffd7d6;">⚠ Active NWS Winter Alerts (${nwsAlerts.length})</h3>
+            <h3 style="color:#ffd7d6;">${weatherGlyphSvg("warning", { size: 15, color: "#f5a623" })} Active NWS Winter Alerts (${nwsAlerts.length})</h3>
             <span class="pill pill-bad">${esc(nwsAlerts[0].severity)}</span>
           </div>
           ${nwsAlerts.map(al => `
@@ -1776,11 +1792,11 @@
             <tr>
               <th>Day</th>
               <th>Sky</th>
+              <th class="num">Low / High</th>
               <th class="num">Snow (OM)</th>
               <th class="num">SLR Est.</th>
               <th class="num">End Base</th>
               <th class="num">Precip</th>
-              <th class="num">Low / High</th>
               <th class="num">Wind</th>
               <th class="num">Freeze Lvl</th>
               <th>Status</th>
@@ -1941,7 +1957,7 @@
             <div>
               <div class="alert-row-title">${esc(p.name)} <span class="pill ${al.triggered ? "pill-alert" : "pill-alert-idle"}">${esc(al.statusText)}</span></div>
               <div class="meta-line">Rule: 48h &gt; ${esc(depthFromIn(al.rule.minSnow48In, 1))} &amp; base &ge; ${esc(depthFromIn(al.rule.minBaseIn, 1))} (${esc(BASE_SOURCE_LABELS[al.rule.baseSource])}) · Cooldown ${al.rule.cooldownHours}h</div>
-              <div class="meta-line">Now: Base ${esc(depthFromIn(al.baseIn, 1))} (${esc(al.baseSourceLabel)}) · 48h ${esc(depthFromIn(al.snow48In, 1))}${al.rainRisk48 ? " · ⚠ Rain risk" : ""}</div>
+              <div class="meta-line">Now: Base ${esc(depthFromIn(al.baseIn, 1))} (${esc(al.baseSourceLabel)}) · 48h ${esc(depthFromIn(al.snow48In, 1))}${al.rainRisk48 ? ` · ${weatherGlyphSvg("warning", { size: 11, color: "#f5a623" })} Rain risk` : ""}</div>
             </div>
             <button type="button" class="btn btn-sm" data-edit-alert="${esc(p.id)}">Edit</button>
           </div>`;
@@ -2061,7 +2077,7 @@
   }
 
   // Fullscreen / pop-out map
-  function setMapFullscreen(enable, { fromPop = false } = {}) {
+  function setMapFullscreen(enable, { fromPop = false, replaceHistory = false } = {}) {
     const card = document.getElementById("mapCard");
     const btn = document.getElementById("expandMapBtn");
     if (!card || !btn) return;
@@ -2076,7 +2092,7 @@
     btn.setAttribute("aria-label", next ? "Exit full screen map" : "Expand map full screen");
 
     if (next) {
-      pushOverlayHistory("map");
+      pushOverlayHistory("map", { replace: replaceHistory });
     } else if (!fromPop) {
       popOverlayHistory();
     }
@@ -2186,6 +2202,255 @@
         attribution: '<a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM NEXRAD</a>'
       }).addTo(map);
     };
+
+    // Opt-in Future Radar overlay (IEM HRRR simulated reflectivity WMS, lazy-loaded)
+    const frBar = document.getElementById("futureRadarBar");
+    const frToggle = document.getElementById("toggleFutureRadar");
+    const frPlayBtn = document.getElementById("futureRadarPlayBtn");
+    const frSlider = document.getElementById("futureRadarSlider");
+    const frLabel = document.getElementById("futureRadarLabel");
+    const frValid = document.getElementById("futureRadarValid");
+    const frStatus = document.getElementById("futureRadarStatus");
+    const frState = state.futureRadar;
+    const playIconSvg = `<svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><path d="M2.5 1.5l7.5 4.5-7.5 4.5z"/></svg>`;
+    const pauseIconSvg = `<svg width="10" height="10" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="2" y="1.5" width="3" height="9" rx="0.6"/><rect x="7" y="1.5" width="3" height="9" rx="0.6"/></svg>`;
+
+    const updateFutureRadarUi = () => {
+      const frame = frState.frames[frState.index] || null;
+      if (frSlider && frame) {
+        frSlider.value = String(frame.hour);
+      }
+      if (frLabel) {
+        frLabel.textContent = frame ? frame.label : "+1h";
+      }
+      if (frValid) {
+        frValid.textContent = frame?.validLabel ? `~${frame.validLabel}` : "";
+      }
+      if (frPlayBtn) {
+        frPlayBtn.innerHTML = frState.playing ? `${pauseIconSvg} Pause` : `${playIconSvg} Play`;
+        frPlayBtn.setAttribute("aria-pressed", String(frState.playing));
+        frPlayBtn.setAttribute("aria-label", frState.playing ? "Pause future radar loop" : "Play future radar loop");
+      }
+      if (frStatus && FR) {
+        const txt = FR.formatRadarStatus({
+          hour: frame?.hour,
+          validLabel: frame?.validLabel,
+          loading: frState.loading,
+          errorState: frState.errorState,
+          frameCount: frState.frames.length
+        });
+        frStatus.textContent = frState.loading || frState.errorState !== "ok" ? txt : "";
+        frStatus.title = txt;
+        frStatus.classList.toggle("is-loading", frState.loading && frState.errorState === "ok");
+        frStatus.classList.toggle("is-degraded", frState.errorState === "degraded");
+        frStatus.classList.toggle("is-unavailable", frState.errorState === "unavailable");
+      }
+    };
+
+    const clearFutureRadarTimers = () => {
+      if (frState.timer != null) {
+        clearTimeout(frState.timer);
+        frState.timer = null;
+      }
+      if (frState.frameTimeout != null) {
+        clearTimeout(frState.frameTimeout);
+        frState.frameTimeout = null;
+      }
+    };
+
+    const pauseFutureRadar = () => {
+      frState.playing = false;
+      if (frState.timer != null) {
+        clearTimeout(frState.timer);
+        frState.timer = null;
+      }
+      updateFutureRadarUi();
+    };
+
+    const removeFutureRadarLayers = () => {
+      if (frState.pendingLayer) {
+        map.removeLayer(frState.pendingLayer);
+        frState.pendingLayer = null;
+      }
+      if (frState.activeLayer) {
+        map.removeLayer(frState.activeLayer);
+        frState.activeLayer = null;
+      }
+    };
+
+    const scheduleNextFutureFrame = (delayMs) => {
+      if (!frState.enabled || !frState.playing || !FR) return;
+      if (frState.timer != null) clearTimeout(frState.timer);
+      const wait = Math.max(150, Number.isFinite(delayMs) ? delayMs : FR.DEFAULT_FRAME_MS);
+      frState.timer = setTimeout(() => {
+        frState.timer = null;
+        if (!frState.enabled || !frState.playing || !frState.frames.length) return;
+        const nextIdx = FR.nextFrameIndex(frState.index, frState.frames.length);
+        showFutureRadarFrame(nextIdx);
+      }, wait);
+    };
+
+    const showFutureRadarFrame = (idx) => {
+      if (!FR || !frState.enabled || !frState.frames.length) return;
+      const safeIdx = Math.max(0, Math.min(frState.frames.length - 1, idx));
+      const frame = frState.frames[safeIdx];
+      frState.index = safeIdx;
+      const seq = ++frState.seq;
+      const startedAt = Date.now();
+
+      if (frState.frameTimeout != null) {
+        clearTimeout(frState.frameTimeout);
+        frState.frameTimeout = null;
+      }
+      if (frState.timer != null) {
+        clearTimeout(frState.timer);
+        frState.timer = null;
+      }
+      if (frState.pendingLayer) {
+        map.removeLayer(frState.pendingLayer);
+        frState.pendingLayer = null;
+      }
+
+      frState.loading = true;
+      frState.errorState = "ok";
+      updateFutureRadarUi();
+
+      let tileLoaded = 0;
+      let tileErrors = 0;
+      let settled = false;
+
+      const nextLayer = L.tileLayer.wms(
+        FR.IEM_HRRR_WMS_URL,
+        FR.getWmsParams(frame.hour, { pane: "overlayPane" })
+      );
+
+      const finishFrame = (fromTimeout = false) => {
+        if (settled || seq !== frState.seq || !frState.enabled) return;
+        settled = true;
+        if (frState.frameTimeout != null) {
+          clearTimeout(frState.frameTimeout);
+          frState.frameTimeout = null;
+        }
+        const totalTiles = tileLoaded + tileErrors;
+        const errState = fromTimeout && totalTiles === 0
+          ? "unavailable"
+          : FR.classifyErrorStatus(tileErrors, totalTiles);
+
+        frState.loading = false;
+        frState.errorState = errState;
+
+        if (errState === "unavailable") {
+          if (frState.pendingLayer === nextLayer) {
+            map.removeLayer(nextLayer);
+            frState.pendingLayer = null;
+          }
+          pauseFutureRadar();
+          return;
+        }
+
+        const prev = frState.activeLayer;
+        frState.activeLayer = nextLayer;
+        frState.pendingLayer = null;
+        if (prev && prev !== nextLayer) {
+          map.removeLayer(prev);
+        }
+        updateFutureRadarUi();
+
+        if (frState.playing) {
+          const elapsed = Date.now() - startedAt;
+          scheduleNextFutureFrame(Math.max(200, FR.DEFAULT_FRAME_MS - elapsed));
+        }
+      };
+
+      nextLayer.on("tileload", () => {
+        if (seq !== frState.seq || !frState.enabled) return;
+        tileLoaded++;
+      });
+
+      nextLayer.on("tileerror", () => {
+        if (seq !== frState.seq || !frState.enabled) return;
+        tileErrors++;
+        const errState = FR.classifyErrorStatus(tileErrors, tileLoaded + tileErrors);
+        if (errState === "unavailable" && tileLoaded === 0 && tileErrors >= 2) {
+          finishFrame(false);
+        } else if (errState !== "ok" && frState.errorState !== errState) {
+          frState.errorState = errState;
+          updateFutureRadarUi();
+        }
+      });
+
+      nextLayer.on("load", () => finishFrame(false));
+
+      frState.pendingLayer = nextLayer;
+      nextLayer.addTo(map);
+
+      frState.frameTimeout = setTimeout(() => finishFrame(true), FR.FRAME_TIMEOUT_MS);
+    };
+
+    const setFutureRadarEnabled = (enabled) => {
+      if (!FR || !frToggle || !frBar) return;
+      if (!enabled) {
+        frState.seq++;
+        frState.enabled = false;
+        frState.playing = false;
+        frState.loading = false;
+        frState.errorState = "ok";
+        clearFutureRadarTimers();
+        removeFutureRadarLayers();
+        frBar.classList.add("hidden");
+        updateFutureRadarUi();
+        return;
+      }
+
+      frState.enabled = true;
+      frState.frames = FR.buildFrames(FR.DEFAULT_MAX_HOUR, new Date());
+      frState.index = Math.max(0, Math.min(frState.frames.length - 1, frState.index));
+      if (frSlider) {
+        frSlider.min = String(FR.MIN_HOUR);
+        frSlider.max = String(FR.DEFAULT_MAX_HOUR);
+      }
+      frBar.classList.remove("hidden");
+      if (state.mapFullscreen) {
+        setTimeout(() => map.invalidateSize(), 30);
+      }
+      showFutureRadarFrame(frState.index);
+    };
+
+    if (frToggle) {
+      frToggle.addEventListener("change", () => setFutureRadarEnabled(frToggle.checked));
+    }
+    if (frSlider) {
+      frSlider.addEventListener("input", () => {
+        if (!frState.enabled || !FR) return;
+        const hour = FR.clampHour(frSlider.value);
+        const idx = frState.frames.findIndex(f => f.hour === hour);
+        if (idx >= 0) {
+          if (frState.playing) pauseFutureRadar();
+          showFutureRadarFrame(idx);
+        }
+      });
+    }
+    if (frPlayBtn) {
+      frPlayBtn.addEventListener("click", () => {
+        if (!frState.enabled || !FR || !frState.frames.length) return;
+        if (frState.playing) {
+          pauseFutureRadar();
+          return;
+        }
+        frState.playing = true;
+        if (frState.errorState === "unavailable") {
+          showFutureRadarFrame(frState.index);
+        } else {
+          updateFutureRadarUi();
+          if (!frState.loading) scheduleNextFutureFrame(200);
+        }
+      });
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && frState.playing) {
+        pauseFutureRadar();
+      }
+    });
 
     map.on("moveend", () => {
       clearTimeout(overlayTimer);
@@ -2298,13 +2563,23 @@
     }
   }
 
+  function closeOverlayAndOpenMapFullscreen(backdropId, closeFn) {
+    const wasOpen = Boolean(document.getElementById(backdropId)?.classList.contains("open"));
+    if (wasOpen) {
+      closeFn({ fromPop: !state.mapFullscreen && Boolean(state.map) });
+    }
+    if (!state.map) return false;
+    if (!state.mapFullscreen) {
+      setMapFullscreen(true, { replaceHistory: wasOpen });
+    }
+    return true;
+  }
+
   function showSiteOnMap(id) {
     const place = state.places.find(p => p.id === id);
     if (!place) return;
 
-    if (document.getElementById("detailBackdrop")?.classList.contains("open")) {
-      closeDetail();
-    }
+    const mapReady = closeOverlayAndOpenMapFullscreen("detailBackdrop", closeDetail);
 
     if (state.prefs.view === "tours") {
       state.prefs.view = "cards";
@@ -2312,7 +2587,7 @@
       renderAll();
     }
 
-    if (!state.map) return;
+    if (!mapReady) return;
 
     clearSiteHighlight();
     state.highlightedSiteId = place.id;
@@ -2712,8 +2987,10 @@
       entry.halo.setStyle({ color: "#4baae2", weight: 9, opacity: 0.85 });
       entry.line.setStyle({ color: "#ffffff", weight: 3.6 });
       entry.grp.bringToFront();
-      closeTourDetail();
-      document.getElementById("mapCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      closeOverlayAndOpenMapFullscreen("tourDetailBackdrop", closeTourDetail);
+      if (!state.mapFullscreen) {
+        document.getElementById("mapCard")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
       setTimeout(() => {
         state.map.invalidateSize();
         state.map.fitBounds(entry.grp.getBounds().pad(0.35), { maxZoom: 14 });

@@ -20,8 +20,12 @@ Backlog of feature requests and improvements to be implemented later.
   - Consider turning popup cards into a new page/full-screen view instead of a modal overlay, since scrolling through a card sometimes scrolls the background.
 - [x] **Button to show site on map**
   - Add a button to jump to and highlight a site on the map.
+- [x] **Compact "Show on Map" button & open map fullscreen**
+  - Make the "Show on Map" button more compact (e.g., icon-only or shorter label) and open the map in fullscreen mode when jumping to a site.
 
 ## Bugs & Reliability
+- [x] **Fix weather icons rendering as white squares on Android**
+  - In the "Next 48 Hours — Timing & Freezing Level" strip (and anywhere `wmoInfo` emoji icons are used), emoji glyphs can render as white squares on Android; replace with clean inline SVG or CSS icons.
 - [x] **Offline / last-known cache for Open-Meteo**
   - Cache the last Open-Meteo response (like SNODAS and resort reports) and display an age badge (e.g., *"Cached 3h ago"*) when offline or in spotty cell service.
 - [x] **Keep stale SNODAS fallback on NOAA errors**
@@ -40,6 +44,8 @@ Backlog of feature requests and improvements to be implemented later.
   - Surface already-fetched hourly temperature, snowfall, precip/rain, and freezing level in the popup card for morning go/no-go timing decisions.
 - [x] **Live radar overlay & NWS active winter alerts**
   - Add an optional free, no-key live precipitation radar layer on the map (to see lake-effect bands) and surface active `api.weather.gov` winter alerts (e.g., Lake-Effect Snow Warning, Winter Storm Warning).
+- [x] **Future radar overlay (IEM HRRR simulated reflectivity)**
+  - Add an opt-in future radar slider/loop using Iowa Environmental Mesonet's public-domain HRRR WMS (`refp.cgi`, with rain/snow/mix precip type, `+1h` to `+12h`/`+18h` hourly frames, lazy-loaded only when enabled, with graceful `503` handling and IEM attribution). Do not use RainViewer (future/nowcast discontinued Jan 1, 2026).
 
 ## Maintainability & Android Release
 - [x] **Fix in-place Android APK updates (signing key & `versionCode`)**
