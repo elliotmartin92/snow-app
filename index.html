@@ -1230,25 +1230,25 @@
       // Default nearby webcam linkouts (verified WeatherBug traffic cams & official resort cams)
       const DEFAULT_WEBCAMS = {
         "italy-hill": [
-          { label: "NY-53 Prattsburgh (WeatherBug)", dist: "~3.5 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
+          { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~3.5 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
           { label: "Bristol Mountain Cams", dist: "~10 mi", url: "https://www.bristolmountain.com/webcam/" },
           { label: "NY-14A Milo (WeatherBug)", dist: "~15 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481753" }
         ],
         "high-tor": [
-          { label: "NY-53 Prattsburgh (WeatherBug)", dist: "~5 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
+          { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~5 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
           { label: "Bristol Mountain Cams", dist: "~9.4 mi", url: "https://www.bristolmountain.com/webcam/" }
         ],
         "van-neel": [
-          { label: "NY-53 Prattsburgh (WeatherBug)", dist: "~3.8 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
+          { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~3.8 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
           { label: "NY-14A Milo (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481753" }
         ],
         "front-bristol": [
           { label: "Bristol Mountain Cams", dist: "~0.6 mi", url: "https://www.bristolmountain.com/webcam/" },
-          { label: "NY-53 Prattsburgh (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" }
+          { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" }
         ],
         "bristol-mountain": [
           { label: "Bristol Mountain Cams", dist: "on-site", url: "https://www.bristolmountain.com/webcam/" },
-          { label: "NY-53 Prattsburgh (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" }
+          { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" }
         ],
         "ellison-park": [
           { label: "I-590 @ Browncroft (WeatherBug)", dist: "~0.9 mi", url: "https://www.weatherbug.com/traffic-cam/penfield-ny-14526/481635" },
@@ -1378,7 +1378,21 @@
         if (Array.isArray(place.webcams)) {
           place.webcams.forEach(c => { if (c && c.url) add(c.label, c.url, c.dist); });
         }
-        (DEFAULT_WEBCAMS[place.id] || []).forEach(c => add(c.label, c.url, c.dist));
+        if (DEFAULT_WEBCAMS[place.id]) {
+          DEFAULT_WEBCAMS[place.id].forEach(c => add(c.label, c.url, c.dist));
+        } else {
+          // Match existing localStorage pins created before defaults (slugified IDs like "italy-hill-x9k2")
+          const normName = String(place.name || "").trim().toLowerCase();
+          const lat = Number(place.lat);
+          const lon = Number(place.lon);
+          const match = DEFAULT_PLACES.find(d =>
+            (normName && d.name.trim().toLowerCase() === normName) ||
+            (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(d.lat - lat) < 0.01 && Math.abs(d.lon - lon) < 0.01)
+          );
+          if (match && DEFAULT_WEBCAMS[match.id]) {
+            DEFAULT_WEBCAMS[match.id].forEach(c => add(c.label, c.url, c.dist));
+          }
+        }
         return list;
       }
 
