@@ -167,4 +167,22 @@ public final class AlertRuleLogic {
         }
         return tMaxC != null && tMaxC > 3.5 && liquidMm >= 2.0;
     }
+
+    public static Double median(java.util.List<Double> values) {
+        if (values == null || values.isEmpty()) return null;
+        java.util.List<Double> clean = new java.util.ArrayList<>(values.size());
+        for (Double v : values) {
+            if (v != null && Double.isFinite(v)) {
+                clean.add(v);
+            }
+        }
+        if (clean.isEmpty()) return null;
+        java.util.Collections.sort(clean);
+        int n = clean.size();
+        int mid = n / 2;
+        if ((n & 1) == 1) {
+            return clean.get(mid);
+        }
+        return (clean.get(mid - 1) + clean.get(mid)) / 2.0;
+    }
 }

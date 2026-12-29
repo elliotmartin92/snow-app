@@ -2,6 +2,10 @@ package com.snowbase.app;
 
 import org.junit.Test;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -70,5 +74,20 @@ public class AlertRuleLogicTest {
         AlertRuleLogic.BasePick omOnly = AlertRuleLogic.pickBase("open_meteo", 14.0, 8.0, 5.0);
         assertEquals(5.0, omOnly.inches, 0.001);
         assertEquals("Open-Meteo", omOnly.label);
+    }
+
+    @Test
+    public void medianHandlesEmptyNullsNonFiniteOddAndEven() {
+        assertNull(AlertRuleLogic.median(null));
+        assertNull(AlertRuleLogic.median(Collections.emptyList()));
+        assertNull(AlertRuleLogic.median(Arrays.asList(null, Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)));
+
+        List<Double> oddInput = Arrays.asList(9.0, null, 2.0, Double.NaN, 5.0);
+        assertEquals(5.0, AlertRuleLogic.median(oddInput), 0.0001);
+        // Verify caller list order was not mutated
+        assertEquals(Double.valueOf(9.0), oddInput.get(0));
+
+        List<Double> evenInput = Arrays.asList(12.0, 4.0, Double.POSITIVE_INFINITY, 8.0, null, 6.0);
+        assertEquals(7.0, AlertRuleLogic.median(evenInput), 0.0001);
     }
 }

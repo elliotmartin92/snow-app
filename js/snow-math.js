@@ -1,0 +1,552 @@
+(function (root, factory) {
+  const api = factory();
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  } else {
+    root.SnowBaseMath = api;
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const FORECAST_DAYS = 10;
+  const ENSEMBLE_MODELS = ["gfs_seamless", "ecmwf_ifs025", "icon_seamless", "gem_seamless"];
+
+  const MODEL_META = {
+    ensemble: { label: "Ensemble (4-Model Median)", shortLabel: "Ensemble", color: "#4de0b2" },
+    best_match: { label: "Best Match", shortLabel: "Best Match", color: "#dff2ff" },
+    gfs_seamless: { label: "GFS (NOAA)", shortLabel: "GFS", color: "#7ec8f2" },
+    ecmwf_ifs025: { label: "ECMWF IFS", shortLabel: "ECMWF", color: "#b9a4ff" },
+    icon_seamless: { label: "ICON", shortLabel: "ICON", color: "#f5b971" },
+    gem_seamless: { label: "GEM", shortLabel: "GEM", color: "#f28482" }
+  };
+
+  const WMO = {
+    0: ["Clear", "☀"],
+    1: ["Mostly clear", "🌤"],
+    2: ["Partly cloudy", "⛅"],
+    3: ["Overcast", "☁"],
+    45: ["Fog", "🌫"],
+    48: ["Rime fog", "🌫"],
+    51: ["Light drizzle", "🌦"],
+    53: ["Drizzle", "🌦"],
+    55: ["Heavy drizzle", "🌧"],
+    56: ["Freezing drizzle", "🧊"],
+    57: ["Heavy frz. drizzle", "🧊"],
+    61: ["Light rain", "🌧"],
+    63: ["Rain", "🌧"],
+    65: ["Heavy rain", "🌧"],
+    66: ["Freezing rain", "🧊"],
+    67: ["Heavy frz. rain", "🧊"],
+    71: ["Light snow", "🌨"],
+    73: ["Snow", "❄"],
+    75: ["Heavy snow", "❄"],
+    77: ["Snow grains", "🌨"],
+    80: ["Rain showers", "🌦"],
+    81: ["Rain showers", "🌧"],
+    82: ["Heavy showers", "⛈"],
+    85: ["Snow showers", "🌨"],
+    86: ["Heavy snow shwrs", "❄"],
+    95: ["Thunderstorm", "⛈"],
+    96: ["T-storm w/ hail", "⛈"],
+    99: ["Heavy hail storm", "⛈"]
+  };
+
+  function wmoInfo(code) {
+    return WMO[code] || ["Unknown", "•"];
+  }
+
+  function median(values) {
+    const nums = (values || []).filter(v => v != null && Number.isFinite(v)).sort((a, b) => a - b);
+    if (!nums.length) return null;
+    const mid = Math.floor(nums.length / 2);
+    return nums.length % 2 === 1 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+  }
+
+  function minMax(values) {
+    const nums = (values || []).filter(v => v != null && Number.isFinite(v));
+    if (!nums.length) return { min: null, max: null };
+    return { min: Math.min(...nums), max: Math.max(...nums) };
+  }
+
+  /**
+   * Temperature-adjusted Snow-to-Liquid Ratio (SLR) estimate.
+   * Open-Meteo default snowfall uses ~7:1, which under-calls cold lake-effect fluff.
+   */
+  function estimateSlr(tempC) {
+    if (!Number.isFinite(tempC)) {
+      return { ratio: 10, label: "Standard", tone: "neutral" };
+    }
+    if (tempC <= -12) return { ratio: 18, label: "Dry powder", tone: "powder" };
+    if (tempC <= -7) return { ratio: 15, label: "Fluffy powder", tone: "powder" };
+    if (tempC <= -3) return { ratio: 12, label: "Light / dry", tone: "good" };
+    if (tempC <= -1) return { ratio: 10, label: "Packed / avg", tone: "neutral" };
+    if (tempC <= 0.5) return { ratio: 8, label: "Dense / wet", tone: "wet" };
+    return { ratio: 6, label: "Wet / slush", tone: "wet" };
+  }
+
+  /**
+   * Convert Open-Meteo snowfall (assumed ~7:1) to temp-adjusted estimate when snowfall > 0.
+   */
+  function adjustedSnowCm(omSnowfallCm, tempC) {
+    const slr = estimateSlr(tempC);
+    if (!Number.isFinite(omSnowfallCm) || omSnowfallCm <= 0) {
+      return { slrSnowCm: 0, ratio: slr.ratio, label: slr.label, tone: slr.tone };
+    }
+    const liquidMm = omSnowfallCm * (10 / 7);
+    // cm of snow = liquidMm * ratio / 10
+    const slrSnowCm = (liquidMm * slr.ratio) / 10;
+    return { slrSnowCm, ratio: slr.ratio, label: slr.label, tone: slr.tone };
+  }
+
+  /**
+   * Compute snowpack bulk density & quality classification from SNODAS depth (m) and SWE (mm).
+   * waterPct = (SWE_mm / (depth_m * 1000)) * 100.
+   */
+  function classifySnowpackDensity(depthM, sweMm) {
+    if (!Number.isFinite(depthM) || !Number.isFinite(sweMm) || depthM <= 0 || sweMm < 0) {
+      return null;
+    }
+    const densityKgM3 = sweMm / depthM;
+    const waterPct = (sweMm / (depthM * 1000)) * 100;
+    let label = "Mid-density";
+    let tone = "good";
+    if (waterPct < 12) {
+      label = "Fluffy / dry";
+      tone = "powder";
+    } else if (waterPct < 22) {
+      label = "Dry pack";
+      tone = "good";
+    } else if (waterPct < 32) {
+      label = "Dense / settled";
+      tone = "neutral";
+    } else {
+      label = "Wet / crust";
+      tone = "wet";
+    }
+    return { densityKgM3, waterPct, label, tone };
+  }
+
+  function isRainRiskDay(snowfallCm, precipMm, tMaxC, elevM, avgFreezeM) {
+    const snowWaterMm = snowfallCm * (10 / 7);
+    const liquidMm = Math.max(0, precipMm - snowWaterMm);
+    if (liquidMm >= 1.5 && ((elevM != null && avgFreezeM != null && avgFreezeM > elevM + 100) || (tMaxC != null && tMaxC > 1.8))) {
+      return true;
+    }
+    return tMaxC != null && tMaxC > 3.5 && liquidMm >= 2.0;
+  }
+
+  function findCurrentHourIndex(times, curTimeIso, utcOffsetSeconds) {
+    if (!Array.isArray(times) || !times.length) return 0;
+    let targetPrefix = "";
+    if (typeof curTimeIso === "string" && curTimeIso.length >= 13) {
+      targetPrefix = curTimeIso.slice(0, 13);
+    } else if (Number.isFinite(utcOffsetSeconds)) {
+      const shifted = new Date(Date.now() + utcOffsetSeconds * 1000);
+      targetPrefix = shifted.toISOString().slice(0, 13);
+    }
+    if (targetPrefix) {
+      const exact = times.findIndex(t => typeof t === "string" && t.startsWith(targetPrefix));
+      if (exact >= 0) return exact;
+      // Fallback: last index <= targetPrefix
+      let best = -1;
+      for (let i = 0; i < times.length; i++) {
+        if (typeof times[i] === "string" && times[i].slice(0, 13) <= targetPrefix) best = i;
+      }
+      if (best >= 0) return best;
+    }
+    return 0;
+  }
+
+  function extractHourlySlice(hTimes, hourlyFields, startIdx, count = 48) {
+    if (!Array.isArray(hTimes) || !hTimes.length) return [];
+    const end = Math.min(hTimes.length, startIdx + count);
+    const out = [];
+    for (let i = startIdx; i < end; i++) {
+      const sf = hourlyFields.snowfall?.[i];
+      const tp = hourlyFields.temperature_2m?.[i];
+      const pr = hourlyFields.precipitation?.[i];
+      const rn = hourlyFields.rain?.[i];
+      const pp = hourlyFields.precipitation_probability?.[i];
+      const fl = hourlyFields.freezing_level_height?.[i];
+      const sd = hourlyFields.snow_depth?.[i];
+      const code = hourlyFields.weather_code?.[i];
+      out.push({
+        time: hTimes[i],
+        tempC: Number.isFinite(tp) ? tp : null,
+        snowfallCm: Number.isFinite(sf) ? sf : 0,
+        precipMm: Number.isFinite(pr) ? pr : 0,
+        rainMm: Number.isFinite(rn) ? rn : null,
+        precipProb: Number.isFinite(pp) ? pp : null,
+        freezeM: Number.isFinite(fl) ? fl : null,
+        snowDepthM: Number.isFinite(sd) ? sd : null,
+        code: Number.isFinite(code) ? code : null
+      });
+    }
+    return out;
+  }
+
+  function processOpenMeteo(raw, { forecastDays = FORECAST_DAYS } = {}) {
+    const elevM = Number.isFinite(raw?.elevation) ? raw.elevation : null;
+    const dTimes = raw?.daily?.time || [];
+    const hTimes = raw?.hourly?.time || [];
+    const offset = dTimes.length > forecastDays ? dTimes.length - forecastDays : 0;
+    const curTime = raw?.current?.time || null;
+    const curIdx = findCurrentHourIndex(hTimes, curTime, raw?.utc_offset_seconds);
+
+    // Past 24h snowfall ending at current hour
+    let past24Cm = 0;
+    if (hTimes.length) {
+      const start = Math.max(0, curIdx - 23);
+      for (let i = start; i <= curIdx; i++) {
+        const v = raw.hourly?.snowfall?.[i];
+        if (Number.isFinite(v)) past24Cm += v;
+      }
+    } else if (offset > 0) {
+      past24Cm = raw.daily?.snowfall_sum?.[0] ?? 0;
+    }
+
+    const days = [];
+    for (let i = 0; i < forecastDays; i++) {
+      const di = offset + i;
+      if (di >= dTimes.length) break;
+      const date = dTimes[di];
+
+      const snowDepths = [];
+      const freezeLevels = [];
+      const snowTemps = [];
+      const allTemps = [];
+      for (let h = 0; h < hTimes.length; h++) {
+        if (hTimes[h].startsWith(date)) {
+          const sd = raw.hourly?.snow_depth?.[h];
+          const fl = raw.hourly?.freezing_level_height?.[h];
+          const tp = raw.hourly?.temperature_2m?.[h];
+          const sf = raw.hourly?.snowfall?.[h];
+          if (Number.isFinite(sd)) snowDepths.push(sd);
+          if (Number.isFinite(fl)) freezeLevels.push(fl);
+          if (Number.isFinite(tp)) {
+            allTemps.push(tp);
+            if (Number.isFinite(sf) && sf > 0.05) snowTemps.push(tp);
+          }
+        }
+      }
+
+      const endDepthM = snowDepths.length ? snowDepths[snowDepths.length - 1] : null;
+      const avgDepthM = snowDepths.length ? snowDepths.reduce((a, b) => a + b, 0) / snowDepths.length : null;
+      const maxFreezeM = freezeLevels.length ? Math.max(...freezeLevels) : null;
+      const minFreezeM = freezeLevels.length ? Math.min(...freezeLevels) : null;
+      const avgFreezeM = freezeLevels.length ? freezeLevels.reduce((a, b) => a + b, 0) / freezeLevels.length : null;
+
+      const snowfallCm = Number.isFinite(raw.daily?.snowfall_sum?.[di]) ? raw.daily.snowfall_sum[di] : 0;
+      const precipMm = Number.isFinite(raw.daily?.precipitation_sum?.[di]) ? raw.daily.precipitation_sum[di] : 0;
+      const tMaxC = Number.isFinite(raw.daily?.temperature_2m_max?.[di]) ? raw.daily.temperature_2m_max[di] : null;
+      const tMinC = Number.isFinite(raw.daily?.temperature_2m_min?.[di]) ? raw.daily.temperature_2m_min[di] : null;
+      const rainRisk = isRainRiskDay(snowfallCm, precipMm, tMaxC, elevM, avgFreezeM);
+
+      const repTempC = snowTemps.length
+        ? snowTemps.reduce((a, b) => a + b, 0) / snowTemps.length
+        : (allTemps.length ? allTemps.reduce((a, b) => a + b, 0) / allTemps.length : (tMaxC != null && tMinC != null ? (tMaxC + tMinC) / 2 : null));
+      const slrInfo = adjustedSnowCm(snowfallCm, repTempC);
+
+      days.push({
+        date,
+        code: raw.daily?.weather_code?.[di] ?? 0,
+        tMaxC,
+        tMinC,
+        snowfallCm,
+        slrSnowCm: slrInfo.slrSnowCm,
+        slrRatio: slrInfo.ratio,
+        snowQuality: slrInfo.label,
+        snowQualityTone: slrInfo.tone,
+        precipMm,
+        precipProb: raw.daily?.precipitation_probability_max?.[di] ?? null,
+        windMaxKmh: raw.daily?.wind_speed_10m_max?.[di] ?? null,
+        gustMaxKmh: raw.daily?.wind_gusts_10m_max?.[di] ?? null,
+        sunrise: raw.daily?.sunrise?.[di] ?? null,
+        sunset: raw.daily?.sunset?.[di] ?? null,
+        endDepthM,
+        avgDepthM,
+        minFreezeM,
+        maxFreezeM,
+        avgFreezeM,
+        rainRisk
+      });
+    }
+
+    const totalSnow10Cm = days.reduce((s, d) => s + d.snowfallCm, 0);
+    const totalSlrSnow10Cm = days.reduce((s, d) => s + (d.slrSnowCm || 0), 0);
+    const snow48Cm = (days[0]?.snowfallCm || 0) + (days[1]?.snowfallCm || 0);
+    const slrSnow48Cm = (days[0]?.slrSnowCm || 0) + (days[1]?.slrSnowCm || 0);
+    const peakDay = days.reduce((best, d) => (!best || d.snowfallCm > best.snowfallCm ? d : best), null);
+    const rainRiskDays = days.filter(d => d.rainRisk).length;
+    const endDepthM = days.length ? days[days.length - 1].endDepthM : null;
+
+    const hourly48 = extractHourlySlice(hTimes, {
+      snowfall: raw.hourly?.snowfall || [],
+      temperature_2m: raw.hourly?.temperature_2m || [],
+      precipitation: raw.hourly?.precipitation || [],
+      rain: raw.hourly?.rain || [],
+      precipitation_probability: raw.hourly?.precipitation_probability || [],
+      freezing_level_height: raw.hourly?.freezing_level_height || [],
+      snow_depth: raw.hourly?.snow_depth || [],
+      weather_code: raw.hourly?.weather_code || []
+    }, curIdx, 48);
+
+    // Representative upcoming 48h snow quality cue
+    const activeSnowHours = hourly48.filter(h => h.snowfallCm > 0.05 && h.tempC != null);
+    const upcomingQuality = activeSnowHours.length
+      ? estimateSlr(activeSnowHours.reduce((a, b) => a + b.tempC, 0) / activeSnowHours.length)
+      : (Number.isFinite(raw?.current?.temperature_2m) ? estimateSlr(raw.current.temperature_2m) : null);
+
+    return {
+      elevM,
+      utcOffsetSeconds: raw?.utc_offset_seconds ?? null,
+      isEnsemble: false,
+      current: {
+        time: curTime,
+        tempC: raw?.current?.temperature_2m ?? null,
+        snowDepthM: Number.isFinite(raw?.current?.snow_depth) ? raw.current.snow_depth : null,
+        windKmh: raw?.current?.wind_speed_10m ?? null,
+        gustKmh: raw?.current?.wind_gusts_10m ?? null,
+        windDir: raw?.current?.wind_direction_10m ?? null,
+        code: raw?.current?.weather_code ?? 0
+      },
+      past24Cm,
+      days,
+      hourly48,
+      upcomingQuality,
+      totalSnow10Cm,
+      totalSlrSnow10Cm,
+      snow48Cm,
+      slrSnow48Cm,
+      peakDay,
+      rainRiskDays,
+      endDepthM
+    };
+  }
+
+  /**
+   * Build a synthetic single-model Open-Meteo payload from a multi-model response.
+   */
+  function extractModelPayload(raw, modelKey) {
+    const suffix = `_${modelKey}`;
+    const hourly = { time: raw.hourly?.time || [] };
+    const daily = { time: raw.daily?.time || [] };
+
+    Object.keys(raw.hourly || {}).forEach(k => {
+      if (k !== "time" && k.endsWith(suffix)) {
+        hourly[k.slice(0, -suffix.length)] = raw.hourly[k];
+      }
+    });
+    Object.keys(raw.daily || {}).forEach(k => {
+      if (k !== "time" && k.endsWith(suffix)) {
+        daily[k.slice(0, -suffix.length)] = raw.daily[k];
+      }
+    });
+
+    return {
+      elevation: raw.elevation,
+      utc_offset_seconds: raw.utc_offset_seconds,
+      current: raw.current || {},
+      hourly,
+      daily
+    };
+  }
+
+  /**
+   * Combine GFS, ECMWF IFS, ICON, and GEM using median + min–max spread.
+   * Keeps NOAA SNODAS untouched as the primary current base estimate.
+   */
+  function processEnsembleBatch(raw, models = ENSEMBLE_MODELS, { forecastDays = FORECAST_DAYS } = {}) {
+    const members = models
+      .map(m => ({ model: m, processed: processOpenMeteo(extractModelPayload(raw, m), { forecastDays }) }))
+      .filter(x => x.processed.days.length > 0);
+
+    if (!members.length) {
+      return processOpenMeteo(raw, { forecastDays });
+    }
+
+    const base = members[0].processed;
+    const days = base.days.map((refDay, i) => {
+      const ds = members.map(m => m.processed.days[i]).filter(Boolean);
+      const sfVals = ds.map(d => d.snowfallCm);
+      const sfMM = minMax(sfVals);
+      const sfMed = median(sfVals) ?? 0;
+
+      const slrVals = ds.map(d => d.slrSnowCm);
+      const slrMed = median(slrVals) ?? 0;
+
+      const edVals = ds.map(d => d.endDepthM);
+      const edMM = minMax(edVals);
+      const edMed = median(edVals);
+
+      const prMed = median(ds.map(d => d.precipMm)) ?? 0;
+      const ppMed = median(ds.map(d => d.precipProb));
+      const tMaxMed = median(ds.map(d => d.tMaxC));
+      const tMinMed = median(ds.map(d => d.tMinC));
+      const wMaxMed = median(ds.map(d => d.windMaxKmh));
+      const gMaxMed = median(ds.map(d => d.gustMaxKmh));
+      const flAvgMed = median(ds.map(d => d.avgFreezeM));
+      const flMinMed = median(ds.map(d => d.minFreezeM));
+      const flMaxMed = median(ds.map(d => d.maxFreezeM));
+
+      const rainRiskVotes = ds.filter(d => d.rainRisk).length;
+      const rainRisk = rainRiskVotes >= Math.ceil(ds.length / 2) || isRainRiskDay(sfMed, prMed, tMaxMed, base.elevM, flAvgMed);
+
+      const repTempC = (tMaxMed != null && tMinMed != null) ? (tMaxMed + tMinMed) / 2 : null;
+      const slrInfo = estimateSlr(repTempC);
+
+      return {
+        ...refDay,
+        snowfallCm: sfMed,
+        snowfallMinCm: sfMM.min,
+        snowfallMaxCm: sfMM.max,
+        slrSnowCm: slrMed,
+        slrRatio: slrInfo.ratio,
+        snowQuality: slrInfo.label,
+        snowQualityTone: slrInfo.tone,
+        endDepthM: edMed,
+        endDepthMinM: edMM.min,
+        endDepthMaxM: edMM.max,
+        precipMm: prMed,
+        precipProb: ppMed != null ? Math.round(ppMed) : null,
+        tMaxC: tMaxMed,
+        tMinC: tMinMed,
+        windMaxKmh: wMaxMed,
+        gustMaxKmh: gMaxMed,
+        avgFreezeM: flAvgMed,
+        minFreezeM: flMinMed,
+        maxFreezeM: flMaxMed,
+        rainRisk
+      };
+    });
+
+    const totalVals = members.map(m => m.processed.totalSnow10Cm);
+    const totalMM = minMax(totalVals);
+    const snow48Vals = members.map(m => m.processed.snow48Cm);
+    const snow48MM = minMax(snow48Vals);
+    const endVals = members.map(m => m.processed.endDepthM);
+    const endMM = minMax(endVals);
+    const past24Med = median(members.map(m => m.processed.past24Cm)) ?? 0;
+
+    // Median hourly48 across ensemble members
+    const hourly48 = base.hourly48.map((refH, i) => {
+      const hs = members.map(m => m.processed.hourly48[i]).filter(Boolean);
+      return {
+        ...refH,
+        tempC: median(hs.map(h => h.tempC)),
+        snowfallCm: median(hs.map(h => h.snowfallCm)) ?? 0,
+        precipMm: median(hs.map(h => h.precipMm)) ?? 0,
+        rainMm: median(hs.map(h => h.rainMm)),
+        precipProb: (() => {
+          const p = median(hs.map(h => h.precipProb));
+          return p != null ? Math.round(p) : null;
+        })(),
+        freezeM: median(hs.map(h => h.freezeM)),
+        snowDepthM: median(hs.map(h => h.snowDepthM))
+      };
+    });
+
+    const totalSnow10Cm = median(totalVals) ?? 0;
+    const totalSlrSnow10Cm = median(members.map(m => m.processed.totalSlrSnow10Cm)) ?? 0;
+    const snow48Cm = median(snow48Vals) ?? 0;
+    const slrSnow48Cm = median(members.map(m => m.processed.slrSnow48Cm)) ?? 0;
+    const endDepthM = median(endVals);
+    const peakDay = days.reduce((best, d) => (!best || d.snowfallCm > best.snowfallCm ? d : best), null);
+    const rainRiskDays = days.filter(d => d.rainRisk).length;
+
+    const activeSnowHours = hourly48.filter(h => h.snowfallCm > 0.05 && h.tempC != null);
+    const upcomingQuality = activeSnowHours.length
+      ? estimateSlr(activeSnowHours.reduce((a, b) => a + b.tempC, 0) / activeSnowHours.length)
+      : (Number.isFinite(raw?.current?.temperature_2m) ? estimateSlr(raw.current.temperature_2m) : null);
+
+    return {
+      elevM: base.elevM,
+      utcOffsetSeconds: base.utcOffsetSeconds,
+      isEnsemble: true,
+      ensembleModels: members.map(m => m.model),
+      current: {
+        ...base.current,
+        // Current snow depth from raw unsuffixed current or median of members' current hour
+        snowDepthM: Number.isFinite(raw?.current?.snow_depth)
+          ? raw.current.snow_depth
+          : median(members.map(m => m.processed.hourly48[0]?.snowDepthM))
+      },
+      past24Cm: past24Med,
+      days,
+      hourly48,
+      upcomingQuality,
+      totalSnow10Cm,
+      totalSnow10MinCm: totalMM.min,
+      totalSnow10MaxCm: totalMM.max,
+      totalSlrSnow10Cm,
+      snow48Cm,
+      snow48MinCm: snow48MM.min,
+      snow48MaxCm: snow48MM.max,
+      slrSnow48Cm,
+      peakDay,
+      rainRiskDays,
+      endDepthM,
+      endDepthMinM: endMM.min,
+      endDepthMaxM: endMM.max
+    };
+  }
+
+  /**
+   * Parse Open-Meteo multi-model comparison JSON.
+   * Fixes current depth lookup by matching current hour instead of sd.find(...) (midnight).
+   */
+  function parseModelComparison(json, models = ENSEMBLE_MODELS, curTimeIso = null, forecastDays = FORECAST_DAYS) {
+    const times = json?.hourly?.time || [];
+    const curIdx = findCurrentHourIndex(times, curTimeIso || json?.current?.time || null, json?.utc_offset_seconds);
+
+    return models.map(m => {
+      const sf = json?.hourly?.[`snowfall_${m}`] || [];
+      const sd = json?.hourly?.[`snow_depth_${m}`] || [];
+
+      let currentDepthM = null;
+      if (sd.length) {
+        if (curIdx >= 0 && curIdx < sd.length && Number.isFinite(sd[curIdx])) {
+          currentDepthM = sd[curIdx];
+        } else {
+          // Search backward from current hour first, then forward
+          for (let i = Math.min(curIdx, sd.length - 1); i >= 0; i--) {
+            if (Number.isFinite(sd[i])) { currentDepthM = sd[i]; break; }
+          }
+          if (currentDepthM == null) {
+            for (let i = Math.max(0, curIdx + 1); i < sd.length; i++) {
+              if (Number.isFinite(sd[i])) { currentDepthM = sd[i]; break; }
+            }
+          }
+        }
+      }
+
+      const totalSnowCm = sf.reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
+      const daily = [];
+      for (let d = 0; d < forecastDays; d++) {
+        const slice = sf.slice(d * 24, (d + 1) * 24);
+        daily.push(slice.reduce((a, v) => a + (Number.isFinite(v) ? v : 0), 0));
+      }
+      const meta = MODEL_META[m] || { label: m, shortLabel: m, color: "#98aec0" };
+      return { model: m, ...meta, currentDepthM, totalSnowCm, daily, times, currentHourIdx: curIdx };
+    });
+  }
+
+  return {
+    FORECAST_DAYS,
+    ENSEMBLE_MODELS,
+    MODEL_META,
+    WMO,
+    wmoInfo,
+    median,
+    minMax,
+    estimateSlr,
+    adjustedSnowCm,
+    classifySnowpackDensity,
+    isRainRiskDay,
+    findCurrentHourIndex,
+    processOpenMeteo,
+    extractModelPayload,
+    processEnsembleBatch,
+    parseModelComparison
+  };
+});

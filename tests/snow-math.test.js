@@ -1,0 +1,422 @@
+"use strict";
+
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const snowMath = require("../js/snow-math.js");
+
+function makeHourlySeries(startDateIso, hoursCount, perHourFn) {
+  const startMs = Date.parse(`${startDateIso}T00:00:00Z`);
+  const times = [];
+  const snowfall = [];
+  const temperature_2m = [];
+  const precipitation = [];
+  const rain = [];
+  const precipitation_probability = [];
+  const freezing_level_height = [];
+  const snow_depth = [];
+  const weather_code = [];
+
+  for (let i = 0; i < hoursCount; i++) {
+    const t = new Date(startMs + i * 3600_000).toISOString().slice(0, 16);
+    const v = perHourFn(i, t);
+    times.push(t);
+    snowfall.push(v.snowfall ?? 0);
+    temperature_2m.push(v.tempC ?? -5);
+    precipitation.push(v.precipMm ?? 0);
+    rain.push(v.rainMm ?? 0);
+    precipitation_probability.push(v.precipProb ?? 20);
+    freezing_level_height.push(v.freezeM ?? 500);
+    snow_depth.push(v.snowDepthM ?? 0.5);
+    weather_code.push(v.code ?? 71);
+  }
+
+  return {
+    time: times,
+    snowfall,
+    temperature_2m,
+    precipitation,
+    rain,
+    precipitation_probability,
+    freezing_level_height,
+    snow_depth,
+    weather_code
+  };
+}
+
+function makeDailySeries(dates, perDayFn) {
+  const snowfall_sum = [];
+  const precipitation_sum = [];
+  const temperature_2m_max = [];
+  const temperature_2m_min = [];
+  const weather_code = [];
+  const precipitation_probability_max = [];
+  const wind_speed_10m_max = [];
+  const wind_gusts_10m_max = [];
+  const sunrise = [];
+  const sunset = [];
+
+  dates.forEach((d, idx) => {
+    const v = perDayFn(idx, d);
+    snowfall_sum.push(v.snowfallCm ?? 0);
+    precipitation_sum.push(v.precipMm ?? 0);
+    temperature_2m_max.push(v.tMaxC ?? -2);
+    temperature_2m_min.push(v.tMinC ?? -10);
+    weather_code.push(v.code ?? 73);
+    precipitation_probability_max.push(v.precipProb ?? 60);
+    wind_speed_10m_max.push(v.windMaxKmh ?? 20);
+    wind_gusts_10m_max.push(v.gustMaxKmh ?? 35);
+    sunrise.push(`${d}T07:15`);
+    sunset.push(`${d}T16:45`);
+  });
+
+  return {
+    time: dates,
+    snowfall_sum,
+    precipitation_sum,
+    temperature_2m_max,
+    temperature_2m_min,
+    weather_code,
+    precipitation_probability_max,
+    wind_speed_10m_max,
+    wind_gusts_10m_max,
+    sunrise,
+    sunset
+  };
+}
+
+describe("snow-math.js", () => {
+  describe("median and minMax", () => {
+    it("computes median for odd/even counts and ignores non-finite values", () => {
+      assert.equal(snowMath.median([10, 2, 6]), 6);
+      assert.equal(snowMath.median([10, 2, 6, 4]), 5);
+      assert.equal(snowMath.median([null, 8, NaN, 2, Infinity, undefined]), 5);
+      assert.equal(snowMath.median([]), null);
+      assert.equal(snowMath.median([null, NaN]), null);
+    });
+
+    it("computes minMax and ignores non-finite values", () => {
+      assert.deepEqual(snowMath.minMax([5, 1, 9, null, NaN]), { min: 1, max: 9 });
+      assert.deepEqual(snowMath.minMax([4]), { min: 4, max: 4 });
+      assert.deepEqual(snowMath.minMax([]), { min: null, max: null });
+    });
+  });
+
+  describe("estimateSlr and adjustedSnowCm", () => {
+    it("maps temperature regimes to SLR ratios and quality labels", () => {
+      assert.deepEqual(snowMath.estimateSlr(-15), { ratio: 18, label: "Dry powder", tone: "powder" });
+      assert.deepEqual(snowMath.estimateSlr(-9), { ratio: 15, label: "Fluffy powder", tone: "powder" });
+      assert.deepEqual(snowMath.estimateSlr(-4), { ratio: 12, label: "Light / dry", tone: "good" });
+      assert.deepEqual(snowMath.estimateSlr(-1.5), { ratio: 10, label: "Packed / avg", tone: "neutral" });
+      assert.deepEqual(snowMath.estimateSlr(0), { ratio: 8, label: "Dense / wet", tone: "wet" });
+      assert.deepEqual(snowMath.estimateSlr(2), { ratio: 6, label: "Wet / slush", tone: "wet" });
+      assert.deepEqual(snowMath.estimateSlr(NaN), { ratio: 10, label: "Standard", tone: "neutral" });
+    });
+
+    it("increases cold fluffy snowfall above Open-Meteo ~7:1 default", () => {
+      const cold = snowMath.adjustedSnowCm(7, -14);
+      // 7 cm at 7:1 = 10 mm liquid -> at 18:1 = 18 cm
+      assert.equal(cold.ratio, 18);
+      assert.ok(cold.slrSnowCm > 7);
+      assert.ok(Math.abs(cold.slrSnowCm - 18) < 1e-9);
+      assert.equal(cold.label, "Dry powder");
+
+      const fluffy = snowMath.adjustedSnowCm(14, -8);
+      // 14 cm at 7:1 = 20 mm liquid -> at 15:1 = 30 cm
+      assert.equal(fluffy.ratio, 15);
+      assert.ok(Math.abs(fluffy.slrSnowCm - 30) < 1e-9);
+
+      const warm = snowMath.adjustedSnowCm(7, 2);
+      assert.equal(warm.ratio, 6);
+      assert.ok(Math.abs(warm.slrSnowCm - 6) < 1e-9);
+
+      assert.equal(snowMath.adjustedSnowCm(0, -15).slrSnowCm, 0);
+      assert.equal(snowMath.adjustedSnowCm(NaN, -15).slrSnowCm, 0);
+    });
+  });
+
+  describe("classifySnowpackDensity", () => {
+    it("computes water% and density kg/m3 and classifies snowpack regimes", () => {
+      const fluffy = snowMath.classifySnowpackDensity(1.0, 100);
+      assert.equal(fluffy.densityKgM3, 100);
+      assert.equal(fluffy.waterPct, 10);
+      assert.equal(fluffy.label, "Fluffy / dry");
+      assert.equal(fluffy.tone, "powder");
+
+      const dryPack = snowMath.classifySnowpackDensity(0.5, 90);
+      assert.equal(dryPack.densityKgM3, 180);
+      assert.equal(dryPack.waterPct, 18);
+      assert.equal(dryPack.label, "Dry pack");
+      assert.equal(dryPack.tone, "good");
+
+      const dense = snowMath.classifySnowpackDensity(1.0, 250);
+      assert.equal(dense.densityKgM3, 250);
+      assert.equal(dense.waterPct, 25);
+      assert.equal(dense.label, "Dense / settled");
+      assert.equal(dense.tone, "neutral");
+
+      const wet = snowMath.classifySnowpackDensity(0.5, 200);
+      assert.equal(wet.densityKgM3, 400);
+      assert.equal(wet.waterPct, 40);
+      assert.equal(wet.label, "Wet / crust");
+      assert.equal(wet.tone, "wet");
+    });
+
+    it("returns null for invalid depth or SWE", () => {
+      assert.equal(snowMath.classifySnowpackDensity(0, 50), null);
+      assert.equal(snowMath.classifySnowpackDensity(-1, 50), null);
+      assert.equal(snowMath.classifySnowpackDensity(1, -5), null);
+      assert.equal(snowMath.classifySnowpackDensity(NaN, 50), null);
+    });
+  });
+
+  describe("isRainRiskDay", () => {
+    it("flags rain risk when excess liquid combines with high freeze level or warm temps", () => {
+      // Pure snow (7 cm -> 10 mm SWE, 10 mm precip -> 0 mm liquid)
+      assert.equal(snowMath.isRainRiskDay(7, 10, 0, 1000, 1500), false);
+      // Mixed precip: 3.5 cm snow (5 mm SWE), 8 mm precip -> 3 mm liquid, freeze > elev + 100
+      assert.equal(snowMath.isRainRiskDay(3.5, 8, 1.0, 1000, 1200), true);
+      // Warm tMax > 1.8 with >= 1.5 mm liquid
+      assert.equal(snowMath.isRainRiskDay(0, 2.0, 2.0, 1000, 900), true);
+      // Very warm tMax > 3.5 with >= 2.0 mm liquid even if freeze level missing
+      assert.equal(snowMath.isRainRiskDay(0, 2.5, 4.0, null, null), true);
+      // Cold day with liquid < 1.5 mm
+      assert.equal(snowMath.isRainRiskDay(7, 11, -3, 1000, 900), false);
+    });
+  });
+
+  describe("findCurrentHourIndex", () => {
+    it("matches exact hour prefix or falls back to latest prior hour", () => {
+      const times = ["2026-01-15T12:00", "2026-01-15T13:00", "2026-01-15T14:00", "2026-01-15T16:00"];
+      assert.equal(snowMath.findCurrentHourIndex(times, "2026-01-15T14:23"), 2);
+      // Missing 15:00 -> picks 14:00 (last <= target)
+      assert.equal(snowMath.findCurrentHourIndex(times, "2026-01-15T15:10"), 2);
+      // Target before first entry -> falls back to 0
+      assert.equal(snowMath.findCurrentHourIndex(times, "2026-01-15T09:00"), 0);
+      assert.equal(snowMath.findCurrentHourIndex([], "2026-01-15T14:00"), 0);
+    });
+  });
+
+  describe("processOpenMeteo", () => {
+    it("extracts hourly48 from current hour, computes SLR, totals, past24Cm, and upcomingQuality", () => {
+      const dates = ["2026-01-14", "2026-01-15", "2026-01-16", "2026-01-17"];
+      const hourly = makeHourlySeries("2026-01-14", 96, (i) => {
+        // Day 0 (2026-01-14): hours 0..23 -> 0.5 cm snow each hour
+        // Day 1 (2026-01-15): hours 24..47 -> cold snow (-14C, 1 cm/hr during hours 38..43)
+        const isActiveSnow = i >= 38 && i <= 43;
+        return {
+          snowfall: i < 24 ? 0.5 : (isActiveSnow ? 1.0 : 0),
+          tempC: i >= 38 && i <= 43 ? -14 : -4,
+          precipMm: isActiveSnow ? 1.43 : (i >= 60 && i <= 62 ? 3.0 : 0),
+          rainMm: i >= 60 && i <= 62 ? 3.0 : 0,
+          precipProb: isActiveSnow ? 85 : 15,
+          freezeM: i >= 48 && i < 72 ? 1500 : 600,
+          snowDepthM: 0.4 + i * 0.005,
+          code: isActiveSnow ? 73 : 2
+        };
+      });
+
+      const daily = makeDailySeries(dates, (idx) => {
+        if (idx === 0) return { snowfallCm: 12, precipMm: 17, tMaxC: -3, tMinC: -10 };
+        if (idx === 1) return { snowfallCm: 7, precipMm: 10, tMaxC: -8, tMinC: -16 };
+        if (idx === 2) return { snowfallCm: 0, precipMm: 9, tMaxC: 3.0, tMinC: -1 };
+        return { snowfallCm: 3.5, precipMm: 5, tMaxC: -4, tMinC: -12 };
+      });
+
+      // Forecast starts at 2026-01-15 (offset = 1 because 4 dates and forecastDays = 3)
+      const raw = {
+        elevation: 1000,
+        utc_offset_seconds: 0,
+        current: {
+          time: "2026-01-15T14:00", // hour index 38
+          temperature_2m: -5,
+          snow_depth: 0.59,
+          wind_speed_10m: 18,
+          wind_gusts_10m: 30,
+          wind_direction_10m: 270,
+          weather_code: 73
+        },
+        hourly,
+        daily
+      };
+
+      const res = snowMath.processOpenMeteo(raw, { forecastDays: 3 });
+      assert.equal(res.isEnsemble, false);
+      assert.equal(res.days.length, 3);
+      assert.equal(res.days[0].date, "2026-01-15");
+      assert.equal(res.days[1].date, "2026-01-16");
+      assert.equal(res.days[2].date, "2026-01-17");
+
+      // Past 24h ending at hour 38: hours 15..23 (9 * 0.5 = 4.5) + hour 38 (1.0) = 5.5 cm
+      assert.ok(Math.abs(res.past24Cm - 5.5) < 1e-9);
+
+      // Day 0 had active snow at -14C -> SLR 18:1 -> 7 cm becomes 18 cm
+      assert.equal(res.days[0].slrRatio, 18);
+      assert.ok(Math.abs(res.days[0].slrSnowCm - 18) < 1e-9);
+      assert.equal(res.days[0].rainRisk, false);
+
+      // Day 1 had 9 mm liquid rain and freezeM 1500 > 1000+100 and tMaxC 3.0 -> rainRisk true
+      assert.equal(res.days[1].rainRisk, true);
+      assert.equal(res.rainRiskDays, 1);
+
+      // hourly48 starts at curIdx (38 -> 2026-01-15T14:00) and includes 48 hours
+      assert.equal(res.hourly48.length, 48);
+      assert.equal(res.hourly48[0].time, "2026-01-15T14:00");
+      assert.equal(res.hourly48[0].snowfallCm, 1.0);
+      assert.equal(res.hourly48[0].tempC, -14);
+      assert.equal(res.hourly48[0].precipMm, 1.43);
+      assert.equal(res.hourly48[0].rainMm, 0);
+      assert.equal(res.hourly48[0].freezeM, 600);
+      assert.equal(res.hourly48[22].rainMm, 3.0); // hour 60 (38 + 22)
+
+      // upcomingQuality is computed from active snow hours in hourly48 (all at -14C -> Dry powder 18:1)
+      assert.deepEqual(res.upcomingQuality, { ratio: 18, label: "Dry powder", tone: "powder" });
+
+      assert.equal(res.snow48Cm, 7);
+      assert.equal(res.totalSnow10Cm, 10.5);
+      assert.equal(res.peakDay.date, "2026-01-15");
+    });
+  });
+
+  describe("processEnsembleBatch", () => {
+    it("computes median and min/max spread across GFS/ECMWF/ICON/GEM and sets isEnsemble: true", () => {
+      const dates = ["2026-01-15", "2026-01-16"];
+      const modelSpecs = {
+        gfs_seamless: { sf: [4, 2], sd: 0.4, temp: -10, precip: [6, 3], freeze: 600 },
+        ecmwf_ifs025: { sf: [10, 6], sd: 0.8, temp: -12, precip: [14, 9], freeze: 500 },
+        icon_seamless: { sf: [6, 4], sd: 0.5, temp: -8, precip: [9, 6], freeze: 700 },
+        gem_seamless: { sf: [14, 8], sd: 1.0, temp: -14, precip: [20, 12], freeze: 400 }
+      };
+
+      const times = [];
+      for (let i = 0; i < 48; i++) {
+        times.push(new Date(Date.parse("2026-01-15T00:00:00Z") + i * 3600_000).toISOString().slice(0, 16));
+      }
+
+      const hourly = { time: times };
+      const daily = { time: dates };
+
+      for (const [m, spec] of Object.entries(modelSpecs)) {
+        hourly[`snowfall_${m}`] = times.map((_, i) => (i === 12 ? spec.sf[0] : i === 36 ? spec.sf[1] : 0));
+        hourly[`temperature_2m_${m}`] = times.map(() => spec.temp);
+        hourly[`precipitation_${m}`] = times.map((_, i) => (i === 12 ? spec.precip[0] : i === 36 ? spec.precip[1] : 0));
+        hourly[`rain_${m}`] = times.map(() => 0);
+        hourly[`precipitation_probability_${m}`] = times.map(() => 70);
+        hourly[`freezing_level_height_${m}`] = times.map(() => spec.freeze);
+        hourly[`snow_depth_${m}`] = times.map(() => spec.sd);
+        hourly[`weather_code_${m}`] = times.map(() => 73);
+
+        daily[`snowfall_sum_${m}`] = spec.sf;
+        daily[`precipitation_sum_${m}`] = spec.precip;
+        daily[`temperature_2m_max_${m}`] = [spec.temp + 2, spec.temp + 2];
+        daily[`temperature_2m_min_${m}`] = [spec.temp - 4, spec.temp - 4];
+        daily[`weather_code_${m}`] = [73, 71];
+        daily[`precipitation_probability_max_${m}`] = [80, 60];
+        daily[`wind_speed_10m_max_${m}`] = [20, 15];
+        daily[`wind_gusts_10m_max_${m}`] = [35, 25];
+      }
+
+      const raw = {
+        elevation: 1200,
+        utc_offset_seconds: 0,
+        current: { time: "2026-01-15T12:00", temperature_2m: -10 },
+        hourly,
+        daily
+      };
+
+      const res = snowMath.processEnsembleBatch(raw, snowMath.ENSEMBLE_MODELS, { forecastDays: 2 });
+      assert.equal(res.isEnsemble, true);
+      assert.deepEqual(res.ensembleModels, ["gfs_seamless", "ecmwf_ifs025", "icon_seamless", "gem_seamless"]);
+
+      // Day 0 snowfall values: [4, 6, 10, 14] -> median = 8, min = 4, max = 14
+      assert.equal(res.days[0].snowfallCm, 8);
+      assert.equal(res.days[0].snowfallMinCm, 4);
+      assert.equal(res.days[0].snowfallMaxCm, 14);
+
+      // Day 1 snowfall values: [2, 4, 6, 8] -> median = 5, min = 2, max = 8
+      assert.equal(res.days[1].snowfallCm, 5);
+      assert.equal(res.days[1].snowfallMinCm, 2);
+      assert.equal(res.days[1].snowfallMaxCm, 8);
+
+      // 48h / 2-day totals across models: [6, 10, 16, 22] -> median = 13, min = 6, max = 22
+      assert.equal(res.snow48Cm, 13);
+      assert.equal(res.snow48MinCm, 6);
+      assert.equal(res.snow48MaxCm, 22);
+      assert.equal(res.totalSnow10Cm, 13);
+      assert.equal(res.totalSnow10MinCm, 6);
+      assert.equal(res.totalSnow10MaxCm, 22);
+
+      // End depth values: [0.4, 0.5, 0.8, 1.0] -> median = 0.65, min = 0.4, max = 1.0
+      assert.ok(Math.abs(res.endDepthM - 0.65) < 1e-9);
+      assert.equal(res.endDepthMinM, 0.4);
+      assert.equal(res.endDepthMaxM, 1.0);
+      assert.ok(Math.abs(res.current.snowDepthM - 0.65) < 1e-9);
+
+      // hourly48[0] corresponds to 12:00 (snowfall values [4, 6, 10, 14] -> median 8)
+      assert.equal(res.hourly48[0].time, "2026-01-15T12:00");
+      assert.equal(res.hourly48[0].snowfallCm, 8);
+      assert.equal(res.hourly48[0].tempC, -11); // median of [-14, -12, -10, -8]
+    });
+
+    it("falls back to processOpenMeteo when members list is empty", () => {
+      const raw = {
+        elevation: 800,
+        utc_offset_seconds: 0,
+        current: { time: "2026-01-15T06:00", temperature_2m: -5 },
+        hourly: makeHourlySeries("2026-01-15", 24, () => ({ snowfall: 0.5, snowDepthM: 0.3 })),
+        daily: makeDailySeries(["2026-01-15"], () => ({ snowfallCm: 12, precipMm: 15 }))
+      };
+      const res = snowMath.processEnsembleBatch(raw, [], { forecastDays: 1 });
+      assert.equal(res.isEnsemble, false);
+      assert.equal(res.days[0].snowfallCm, 12);
+    });
+  });
+
+  describe("parseModelComparison", () => {
+    it("matches the current hour instead of index 0 (midnight) and handles null fallbacks", () => {
+      const times = [];
+      for (let i = 0; i < 48; i++) {
+        times.push(new Date(Date.parse("2026-01-15T00:00:00Z") + i * 3600_000).toISOString().slice(0, 16));
+      }
+
+      const makeDepths = (at0, at14) => times.map((_, i) => (i === 0 ? at0 : i === 14 ? at14 : 0.5));
+      const gfsDepths = makeDepths(0.1, 0.85);
+      // ECMWF has null at curIdx (14), valid value at 13 -> searches backward first
+      const ecmwfDepths = times.map((_, i) => (i === 0 ? 0.2 : i === 13 ? 0.92 : i === 14 ? null : 0.5));
+      // ICON has nulls up through 15, valid at 16 -> searches forward
+      const iconDepths = times.map((_, i) => (i <= 15 ? null : i === 16 ? 0.77 : 0.8));
+      // GEM normal
+      const gemDepths = makeDepths(0.15, 1.05);
+
+      const json = {
+        utc_offset_seconds: 0,
+        hourly: {
+          time: times,
+          snow_depth_gfs_seamless: gfsDepths,
+          snow_depth_ecmwf_ifs025: ecmwfDepths,
+          snow_depth_icon_seamless: iconDepths,
+          snow_depth_gem_seamless: gemDepths,
+          snowfall_gfs_seamless: times.map((_, i) => (i < 24 ? 1 : 0.5)),
+          snowfall_ecmwf_ifs025: times.map((_, i) => (i < 24 ? 2 : 0)),
+          snowfall_icon_seamless: times.map(() => 0),
+          snowfall_gem_seamless: times.map(() => 1)
+        }
+      };
+
+      const rows = snowMath.parseModelComparison(json, snowMath.ENSEMBLE_MODELS, "2026-01-15T14:00", 2);
+      assert.equal(rows.length, 4);
+
+      const byModel = Object.fromEntries(rows.map(r => [r.model, r]));
+      assert.equal(byModel.gfs_seamless.currentHourIdx, 14);
+      // Must be 0.85 (hour 14), NOT 0.1 (midnight index 0)
+      assert.equal(byModel.gfs_seamless.currentDepthM, 0.85);
+      assert.equal(byModel.gfs_seamless.totalSnowCm, 36);
+      assert.deepEqual(byModel.gfs_seamless.daily, [24, 12]);
+
+      assert.equal(byModel.ecmwf_ifs025.currentDepthM, 0.92);
+      assert.deepEqual(byModel.ecmwf_ifs025.daily, [48, 0]);
+
+      assert.equal(byModel.icon_seamless.currentDepthM, 0.77);
+      assert.equal(byModel.gem_seamless.currentDepthM, 1.05);
+    });
+  });
+});

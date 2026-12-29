@@ -1,0 +1,44 @@
+# Feature Requests
+
+Backlog of feature requests and improvements to be implemented later.
+
+## Core Feature Requests
+- [x] **Sort sites by distance (GPS)**
+  - Sort sites by distance from the user's current GPS location.
+- [x] **Pop-out map**
+  - Add a pop-out/blowup mode that makes the map take up the full screen.
+- [x] **Map scale max value to 20+ in**
+  - Change the maximum value on the map's color/depth scale to `20+ in`.
+- [x] **Unified scale on pop-out plot**
+  - Base and snowfall should share the same scale on the pop-out plot.
+- [x] **Back button closes overlays**
+  - Pressing the back button should close the popup card (and the same behavior for the blowup/pop-out map).
+- [x] **Multi-model ensemble forecast**
+  - Combine `GFS`, `ECMWF IFS`, `ICON`, and `GEM` (e.g., mean or median, plus min–max spread as a confidence indicator) for the 10-day snowfall forecast and projected base.
+  - Keep **NOAA SNODAS** as the single primary current base estimate (no naive averaging with coarse global NWP models, no extra snow-stake ingestion).
+
+## Bugs & Reliability
+- [x] **Offline / last-known cache for Open-Meteo**
+  - Cache the last Open-Meteo response (like SNODAS and resort reports) and display an age badge (e.g., *"Cached 3h ago"*) when offline or in spotty cell service.
+- [x] **Keep stale SNODAS fallback on NOAA errors**
+  - Retain cached SNODAS entries beyond the 60-minute TTL as a stale fallback when NOAA requests fail (since SNODAS updates once daily at 06:00 UTC).
+- [x] **Fix model comparison current depth lookup**
+  - In `fetchModelComparison` (`index.html`), match the current hour instead of using `sd.find(...)` (which grabs the first non-null hour, roughly local midnight).
+- [x] **Debounce/batch UI re-renders during refresh**
+  - Avoid calling `renderAll()` (and `openDetail()`) separately for every individual SNODAS/resort response completing in `refreshAll`.
+
+## Snow & Ski Decision Value
+- [x] **Temp-adjusted snow-to-liquid ratio (SLR) / snow quality cue**
+  - Open-Meteo's default snowfall assumes ~7:1, which under-calls fluffy WNY/Finger Lakes lake-effect snow (often 15–20:1). Surface a simple temperature-based SLR estimate and/or *"dry powder vs. wet/slush"* tag.
+- [x] **Snowpack density / quality from SNODAS SWE**
+  - Combine SNODAS `depth` + `SWE` to show snowpack density / water % (fluffy vs. dense spring/crust base) instead of only raw SWE.
+- [x] **Compact hourly view (next 24–48 h)**
+  - Surface already-fetched hourly temperature, snowfall, precip/rain, and freezing level in the popup card for morning go/no-go timing decisions.
+- [x] **Live radar overlay & NWS active winter alerts**
+  - Add an optional free, no-key live precipitation radar layer on the map (to see lake-effect bands) and surface active `api.weather.gov` winter alerts (e.g., Lake-Effect Snow Warning, Winter Storm Warning).
+
+## Maintainability & Android Release
+- [x] **Modularize `index.html` & add JS unit tests**
+  - Extract pure JS logic (forecast processing, alert rules, ensemble math, units) out of the single 3,571-line `index.html`, update `scripts/sync-web.js` to copy new assets, and add automated JS unit tests.
+- [x] **Gate `webContentsDebuggingEnabled` for release builds**
+  - Review/disable `webContentsDebuggingEnabled: true` in `capacitor.config.json` before any broader/public Android distribution.

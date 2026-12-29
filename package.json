@@ -4,6 +4,7 @@
   "private": true,
   "description": "SnowBase snow depth dashboard and Android app with opt-in per-site snow alerts.",
   "scripts": {
+    "test": "node --test tests/*.test.js",
     "sync:web": "node scripts/sync-web.js",
     "cap:sync": "npm run sync:web && npx cap sync android",
     "cap:copy": "npm run sync:web && npx cap copy android",

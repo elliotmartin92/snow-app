@@ -52,6 +52,8 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    body.map-fullscreen-open { overflow: hidden; }
+
     h1, h2, h3, .display {
       font-family: "Barlow Condensed", "Inter", system-ui, sans-serif;
       letter-spacing: 0.01em;
@@ -211,6 +213,22 @@
     }
     .notice.hidden { display: none; }
 
+    .nws-banner {
+      display: flex;
+      align-items: flex-start;
+      flex-wrap: wrap;
+      gap: 8px 12px;
+      padding: 10px 13px;
+      border-radius: var(--radius-sm);
+      background: linear-gradient(135deg, rgba(239, 111, 108, 0.14), rgba(245, 166, 35, 0.08));
+      border: 1px solid rgba(239, 111, 108, 0.42);
+      color: #ffd7d6;
+      font-size: 12.5px;
+      margin-bottom: 14px;
+    }
+    .nws-banner.hidden { display: none; }
+    .nws-banner strong { color: #fff; }
+
     /* KPI Strip */
     .kpis {
       display: grid;
@@ -272,6 +290,13 @@
     .meta-line {
       color: var(--muted);
       font-size: 12px;
+    }
+
+    .meta-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
     }
 
     /* Main Grid / Cards */
@@ -419,6 +444,13 @@
       margin-top: 2px;
     }
 
+    .card-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      align-items: center;
+    }
+
     .pill {
       display: inline-flex;
       align-items: center;
@@ -449,10 +481,22 @@
       border-color: rgba(245, 166, 35, 0.32);
     }
 
+    .pill-bad {
+      background: rgba(239, 111, 108, 0.16);
+      color: #ff9c9a;
+      border-color: rgba(239, 111, 108, 0.44);
+    }
+
     .pill-muted {
       background: rgba(152, 174, 192, 0.1);
       color: var(--muted);
       border-color: var(--border);
+    }
+
+    .pill-powder {
+      background: rgba(185, 164, 255, 0.15);
+      color: #d6c9ff;
+      border-color: rgba(185, 164, 255, 0.35);
     }
 
     .pill-alert {
@@ -559,6 +603,30 @@
       padding: 11px 13px;
       display: grid;
       gap: 8px;
+    }
+
+    .nws-detail-panel {
+      background: linear-gradient(135deg, rgba(239, 111, 108, 0.12), rgba(12, 20, 27, 0.96));
+      border: 1px solid rgba(239, 111, 108, 0.42);
+      border-radius: var(--radius);
+      padding: 11px 13px;
+      display: grid;
+      gap: 8px;
+    }
+
+    .nws-detail-item {
+      border-top: 1px solid rgba(239, 111, 108, 0.2);
+      padding-top: 7px;
+      display: grid;
+      gap: 3px;
+    }
+    .nws-detail-item:first-child { border-top: 0; padding-top: 0; }
+    .nws-detail-desc {
+      font-size: 11.5px;
+      color: var(--muted);
+      white-space: pre-line;
+      max-height: 110px;
+      overflow-y: auto;
     }
 
     .resort-box {
@@ -730,6 +798,7 @@
       display: flex;
       justify-content: space-between;
       align-items: baseline;
+      gap: 8px;
       font-size: 11px;
       color: var(--muted);
       margin-bottom: 4px;
@@ -738,6 +807,7 @@
     .spark-head strong {
       color: var(--snow);
       font-weight: 600;
+      text-align: right;
     }
 
     .card-foot {
@@ -762,7 +832,7 @@
     table {
       width: 100%;
       border-collapse: collapse;
-      min-width: 760px;
+      min-width: 780px;
     }
 
     th, td {
@@ -788,6 +858,41 @@
     tbody tr:hover { background: var(--surface-2); }
     tbody tr:last-child td { border-bottom: 0; }
 
+    /* Hourly Strip (next 48h) */
+    .hourly-scroll {
+      overflow-x: auto;
+      padding-bottom: 6px;
+      display: flex;
+      gap: 6px;
+    }
+
+    .hour-cell {
+      flex: 0 0 68px;
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-sm);
+      padding: 6px 5px;
+      text-align: center;
+      display: grid;
+      gap: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    .hour-cell.is-snow {
+      border-color: rgba(126, 200, 242, 0.45);
+      background: rgba(126, 200, 242, 0.08);
+    }
+    .hour-cell.is-rain {
+      border-color: rgba(245, 166, 35, 0.5);
+      background: rgba(245, 166, 35, 0.1);
+    }
+    .hour-time { font-size: 10.5px; color: var(--muted); font-weight: 600; }
+    .hour-icon { font-size: 14px; line-height: 1.1; }
+    .hour-temp { font-size: 11.5px; font-weight: 600; color: var(--snow); }
+    .hour-snow { font-size: 10.5px; color: var(--accent); font-weight: 600; }
+    .hour-rain { font-size: 10px; color: var(--warn); }
+    .hour-fl { font-size: 9.5px; color: var(--dim); }
+    .hour-fl.is-warm { color: var(--warn); font-weight: 600; }
+
     /* Map Panel */
     .map-card {
       background: var(--surface);
@@ -795,6 +900,19 @@
       border-radius: var(--radius);
       overflow: hidden;
       margin-top: 16px;
+    }
+
+    .map-card.is-fullscreen {
+      position: fixed;
+      inset: 0;
+      z-index: 950;
+      margin: 0;
+      border-radius: 0;
+      border: 0;
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      width: 100vw;
     }
 
     .map-head {
@@ -805,6 +923,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      flex-shrink: 0;
+      background: var(--surface);
     }
 
     .map-head-left {
@@ -821,6 +941,12 @@
       background: #0b1218;
     }
 
+    .map-card.is-fullscreen #map {
+      flex: 1 1 auto;
+      height: auto !important;
+      min-height: 0;
+    }
+
     .map-legend {
       padding: 8px 14px;
       border-top: 1px solid var(--border);
@@ -831,6 +957,8 @@
       gap: 10px;
       font-size: 11.5px;
       color: var(--muted);
+      flex-shrink: 0;
+      background: var(--surface);
     }
 
     .legend-ramp {
@@ -881,7 +1009,7 @@
 
     .modal {
       width: 100%;
-      max-width: 900px;
+      max-width: 920px;
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 16px;
@@ -999,7 +1127,7 @@
       background: var(--bg);
     }
 
-    .day-table-wrap table { min-width: 650px; }
+    .day-table-wrap table { min-width: 720px; }
 
     .form-grid {
       display: grid;
@@ -1083,6 +1211,8 @@
       .resort-panel-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       #map { height: 320px; }
       .form-row { grid-template-columns: 1fr; }
+      .map-card.is-fullscreen .map-head { padding: 8px 10px; }
+      .map-card.is-fullscreen .map-head h2 { font-size: 1.05rem; }
     }
   </style>
 </head>
@@ -1104,6 +1234,7 @@
 
       <div class="controls">
         <select id="modelSelect" class="ctrl-select" title="Forecast model" aria-label="Forecast model">
+          <option value="ensemble">Model: Ensemble (4-Model Median)</option>
           <option value="best_match">Model: Best Match</option>
           <option value="gfs_seamless">Model: GFS (NOAA)</option>
           <option value="ecmwf_ifs025">Model: ECMWF IFS</option>
@@ -1127,6 +1258,7 @@
     </header>
 
     <div id="statusNotice" class="notice hidden" role="status"></div>
+    <div id="nwsAlertBanner" class="nws-banner hidden" role="alert"></div>
 
     <!-- Summary KPIs -->
     <section class="kpis" aria-label="Summary metrics">
@@ -1156,7 +1288,10 @@
     <div class="section-bar">
       <div>
         <h2>Saved Locations</h2>
-        <div class="meta-line" id="updatedMeta">Fetching NOAA NOHRSC &amp; Open-Meteo data…</div>
+        <div class="meta-wrap">
+          <div class="meta-line" id="updatedMeta">Fetching NOAA NOHRSC &amp; Open-Meteo data…</div>
+          <span id="cacheBadge" class="pill pill-warn hidden"></span>
+        </div>
       </div>
       <div class="controls">
         <div class="ctrl-group" role="group" aria-label="View mode">
@@ -1165,6 +1300,7 @@
         </div>
         <select id="sortSelect" class="ctrl-select" aria-label="Sort locations">
           <option value="custom">Sort: Saved Order</option>
+          <option value="dist_asc">Sort: Distance (GPS) ↑</option>
           <option value="snodas_desc">Sort: SNODAS Base ↓</option>
           <option value="om_desc">Sort: Open-Meteo Base ↓</option>
           <option value="reported_desc">Sort: Reported Base ↓</option>
@@ -1184,6 +1320,7 @@
         <thead>
           <tr>
             <th data-sort="name">Location</th>
+            <th data-sort="dist_asc" class="num">Distance</th>
             <th data-sort="snodas_desc" class="num">SNODAS Base</th>
             <th data-sort="om_desc" class="num">OM Base</th>
             <th data-sort="reported_desc" class="num">Reported</th>
@@ -1201,7 +1338,7 @@
     </section>
 
     <!-- Interactive Map -->
-    <section class="map-card" aria-label="Interactive snow map">
+    <section id="mapCard" class="map-card" aria-label="Interactive snow map">
       <div class="map-head">
         <div class="map-head-left">
           <h2>Map — Tap Anywhere for Depth &amp; Forecast</h2>
@@ -1209,12 +1346,17 @@
         <div class="controls">
           <label class="btn btn-sm" style="gap:6px; cursor:pointer;">
             <input type="checkbox" id="toggleSnodas" checked>
-            NOAA SNODAS Overlay (~1 km)
+            NOAA SNODAS (~1 km)
+          </label>
+          <label class="btn btn-sm" style="gap:6px; cursor:pointer;">
+            <input type="checkbox" id="toggleRadar">
+            Live Radar (NEXRAD)
           </label>
           <div class="ctrl-group" role="group" aria-label="Basemap">
             <button type="button" class="seg-btn active" id="baseDark">Dark</button>
             <button type="button" class="seg-btn" id="baseTopo">Topo</button>
           </div>
+          <button type="button" class="btn btn-sm" id="expandMapBtn" aria-label="Expand map full screen" aria-pressed="false">⛶ Expand</button>
         </div>
       </div>
       <div id="map"></div>
@@ -1223,7 +1365,7 @@
           <span>NOAA Snow Depth:</span>
           <span>0</span>
           <span class="ramp-bar" aria-hidden="true"></span>
-          <span id="rampMax">40+ in</span>
+          <span id="rampMax">20+ in</span>
         </div>
         <span id="snodasTimeNote">Click any point on the map to check live snow depth &amp; save it as a spot.</span>
       </div>
@@ -1232,7 +1374,7 @@
     <!-- Footer -->
     <footer class="footer">
       <div>
-        Data: <a href="https://www.nohrsc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NOHRSC SNODAS</a> (US public domain), <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (free non-commercial API), &amp; official resort reports (<a href="https://www.bristolmountain.com/conditions/" target="_blank" rel="noopener">Bristol Mountain</a>, <a href="https://www.holidayvalley.com/snow-report/" target="_blank" rel="noopener">Holiday Valley</a>).
+        Data: <a href="https://www.nohrsc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NOHRSC SNODAS</a> (US public domain), <a href="https://api.weather.gov/" target="_blank" rel="noopener">NWS Active Alerts</a>, <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM NEXRAD Radar</a>, <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (free non-commercial API), &amp; official resort reports (<a href="https://www.bristolmountain.com/conditions/" target="_blank" rel="noopener">Bristol Mountain</a>, <a href="https://www.holidayvalley.com/snow-report/" target="_blank" rel="noopener">Holiday Valley</a>).
         Maps: <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> &amp; <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS National Map</a> (free, no API key).
         Modeled snow depths can differ from local wind-scoured or drifted slopes.
       </div>
@@ -1365,2207 +1507,9 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" crossorigin=""></script>
-  <script>
-    (() => {
-      "use strict";
-
-      const STORAGE_KEY = "snowbase_places_v1";
-      const PREFS_KEY = "snowbase_prefs_v1";
-      const RESORT_SEED_KEY = "snowbase_seed_resorts_v1";
-      const FORECAST_DAYS = 10;
-      const NOAA_BASE = "https://mapservices.weather.noaa.gov/raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer";
-      const DEFAULT_ALERT_RULE = {
-        enabled: false,
-        minSnow48In: 6,
-        minBaseIn: 6,
-        baseSource: "best",
-        cooldownHours: 24
-      };
-      const BASE_SOURCE_LABELS = {
-        best: "Best available",
-        snodas: "SNODAS (~1 km)",
-        open_meteo: "Open-Meteo",
-        resort: "Official resort"
-      };
-      const nativeBridge = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SnowBaseNative)
-        ? window.Capacitor.Plugins.SnowBaseNative
-        : null;
-
-      // Official resort snow report sources (CORS-enabled, zero API key)
-      const RESORT_SOURCES = {
-        bristol: {
-          label: "Bristol Mountain",
-          pageUrl: "https://www.bristolmountain.com/conditions/",
-          fetchUrl: "https://www.bristolmountain.com/wp-json/wp/v2/pages/104",
-          kind: "bristol_wp"
-        },
-        holiday_valley: {
-          label: "Holiday Valley",
-          pageUrl: "https://www.holidayvalley.com/snow-report/",
-          fetchUrl: "https://www.holidayvalley.com/snow-report/",
-          kind: "holiday_valley_html"
-        }
-      };
-
-      // Default nearby webcam linkouts (verified WeatherBug traffic cams & official resort cams)
-      const DEFAULT_WEBCAMS = {
-        "italy-hill": [
-          { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~3.5 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
-          { label: "Bristol Mountain Cams", dist: "~10 mi", url: "https://www.bristolmountain.com/webcam/" },
-          { label: "NY-14A Milo (WeatherBug)", dist: "~15 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481753" }
-        ],
-        "high-tor": [
-          { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~5 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
-          { label: "Bristol Mountain Cams", dist: "~9.4 mi", url: "https://www.bristolmountain.com/webcam/" }
-        ],
-        "van-neel": [
-          { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~3.8 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
-          { label: "NY-14A Milo (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481753" }
-        ],
-        "front-bristol": [
-          { label: "Bristol Mountain Cams", dist: "~0.6 mi", url: "https://www.bristolmountain.com/webcam/" },
-          { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" }
-        ],
-        "bristol-mountain": [
-          { label: "Bristol Mountain Cams", dist: "on-site", url: "https://www.bristolmountain.com/webcam/" },
-          { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" }
-        ],
-        "ellison-park": [
-          { label: "I-590 @ Browncroft (WeatherBug)", dist: "~0.9 mi", url: "https://www.weatherbug.com/traffic-cam/penfield-ny-14526/481635" },
-          { label: "I-590 @ Edgewood (WeatherBug)", dist: "nearby", url: "https://www.weatherbug.com/traffic-cam/penfield-ny-14526/481636" }
-        ],
-        "lab-hollow": [
-          { label: "Labrador Mountain Cams", dist: "~0.4 mi", url: "https://www.skicny.com/labrador/" },
-          { label: "NY-11 @ NY-281/80 Tully (WeatherBug)", dist: "~3.1 mi", url: "https://www.weatherbug.com/traffic-cam/la-fayette-ny-13084/481053" },
-          { label: "I-81 N of Exit 14 Tully (WeatherBug)", dist: "~5 mi", url: "https://www.weatherbug.com/traffic-cam/lafayette-ny-13084/480539" }
-        ],
-        "holiday-valley": [
-          { label: "Holiday Valley Cams", dist: "on-site", url: "https://www.holidayvalley.com/webcams/" },
-          { label: "HoliMont SnowCam", dist: "nearby", url: "https://holimont.com/slope-report/" },
-          { label: "Ellicottville Cams (WeatherBug)", dist: "area hub", url: "https://www.weatherbug.com/traffic-cam/ellicottville-ny-14731" }
-        ],
-        "blue-hill": [
-          { label: "Kissing Bridge Cams", dist: "~9.8 mi", url: "https://www.kissingbridge.com/on-the-slopes/mountain-cams" },
-          { label: "Yorkshire Cams (WeatherBug)", dist: "area hub", url: "https://www.weatherbug.com/traffic-cam/yorkshire-ny-14042" },
-          { label: "Holiday Valley Cams", dist: "~18 mi", url: "https://www.holidayvalley.com/webcams/" }
-        ],
-        "boutwell": [
-          { label: "I-90 @ New Rd (WeatherBug)", dist: "~12 mi", url: "https://www.weatherbug.com/traffic-cam/south-dayton-ny-14138/480408" },
-          { label: "Cherry Creek Cams (WeatherBug)", dist: "area hub", url: "https://www.weatherbug.com/traffic-cam/cherry-creek-ny-14723" }
-        ]
-      };
-
-      const CAM_ICON_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>`;
-
-      // Default places (HuntGrid Today spots + resorts + user-added map pins)
-      const DEFAULT_PLACES = [
-        { id: "blue-hill", name: "Blue Hill", note: "Blue Hill State Forest · Yorkshire, NY", lat: 42.5020, lon: -78.5331 },
-        { id: "boutwell", name: "Boutwell", note: "Boutwell Hill State Forest · Cherry Creek, NY", lat: 42.3126, lon: -79.1725 },
-        { id: "ellison-park", name: "Ellison Park", note: "Rochester, NY", lat: 43.1498, lon: -77.5247 },
-        { id: "front-bristol", name: "Front Bristol", note: "Bristol Mountain area · South Bristol, NY", lat: 42.7453, lon: -77.4043 },
-        { id: "high-tor", name: "High Tor", note: "High Tor WMA · Naples, NY", lat: 42.6131, lon: -77.3578 },
-        { id: "lab-hollow", name: "Lab Hollow", note: "Labrador Hollow Unique Area · Tully, NY", lat: 42.7860, lon: -76.0460 },
-        { id: "van-neel", name: "Van Neel", note: "", lat: 42.5131, lon: -77.2652 },
-        { id: "italy-hill", name: "Italy Hill", note: "", lat: 42.6132, lon: -77.3125 },
-        { id: "bristol-mountain", name: "Bristol Mountain", note: "Ski Resort · Canandaigua, NY", lat: 42.7418, lon: -77.4157, reportKey: "bristol" },
-        { id: "holiday-valley", name: "Holiday Valley", note: "Ski Resort · Ellicottville, NY", lat: 42.2620, lon: -78.6668, reportKey: "holiday_valley" }
-      ];
-
-      const MODEL_META = {
-        best_match: { label: "Best Match", color: "#dff2ff" },
-        gfs_seamless: { label: "GFS (NOAA)", color: "#7ec8f2" },
-        ecmwf_ifs025: { label: "ECMWF IFS", color: "#b9a4ff" },
-        icon_seamless: { label: "ICON", color: "#f5b971" },
-        gem_seamless: { label: "GEM", color: "#f28482" }
-      };
-
-      const WMO = {
-        0: ["Clear", "☀"],
-        1: ["Mostly clear", "🌤"],
-        2: ["Partly cloudy", "⛅"],
-        3: ["Overcast", "☁"],
-        45: ["Fog", "🌫"],
-        48: ["Rime fog", "🌫"],
-        51: ["Light drizzle", "🌦"],
-        53: ["Drizzle", "🌦"],
-        55: ["Heavy drizzle", "🌧"],
-        56: ["Freezing drizzle", "🧊"],
-        57: ["Heavy frz. drizzle", "🧊"],
-        61: ["Light rain", "🌧"],
-        63: ["Rain", "🌧"],
-        65: ["Heavy rain", "🌧"],
-        66: ["Freezing rain", "🧊"],
-        67: ["Heavy frz. rain", "🧊"],
-        71: ["Light snow", "🌨"],
-        73: ["Snow", "❄"],
-        75: ["Heavy snow", "❄"],
-        77: ["Snow grains", "🌨"],
-        80: ["Rain showers", "🌦"],
-        81: ["Rain showers", "🌧"],
-        82: ["Heavy showers", "⛈"],
-        85: ["Snow showers", "🌨"],
-        86: ["Heavy snow shwrs", "❄"],
-        95: ["Thunderstorm", "⛈"],
-        96: ["T-storm w/ hail", "⛈"],
-        99: ["Heavy hail storm", "⛈"]
-      };
-
-      // State
-      const state = {
-        places: loadPlaces(),
-        prefs: loadPrefs(),
-        dataById: {},
-        modelCompareCache: {},
-        snodasError: false,
-        openDetailId: null,
-        lastUpdated: null,
-        alertStatus: null,
-        map: null,
-        markersLayer: null,
-        probeMarker: null,
-        snodasOverlay: null,
-        baseLayers: {}
-      };
-
-      // Storage helpers
-      function getReportKey(place) {
-        if (!place) return null;
-        if (place.reportKey && RESORT_SOURCES[place.reportKey]) return place.reportKey;
-        const match = DEFAULT_PLACES.find(d => d.id === place.id && d.reportKey);
-        return match ? match.reportKey : null;
-      }
-
-      function safeHttpUrl(raw) {
-        if (!raw || typeof raw !== "string") return null;
-        try {
-          const u = new URL(raw.trim());
-          return (u.protocol === "https:" || u.protocol === "http:") ? u.href : null;
-        } catch {
-          return null;
-        }
-      }
-
-      function getWebcams(place) {
-        if (!place) return [];
-        const list = [];
-        const seen = new Set();
-        const add = (label, url, dist = "") => {
-          const clean = safeHttpUrl(url);
-          if (!clean || seen.has(clean)) return;
-          seen.add(clean);
-          list.push({ label: label || "Webcam", url: clean, dist: dist || "" });
-        };
-        if (place.webcamUrl) add("Custom Webcam", place.webcamUrl, "saved");
-        if (Array.isArray(place.webcams)) {
-          place.webcams.forEach(c => { if (c && c.url) add(c.label, c.url, c.dist); });
-        }
-        if (DEFAULT_WEBCAMS[place.id]) {
-          DEFAULT_WEBCAMS[place.id].forEach(c => add(c.label, c.url, c.dist));
-        } else {
-          // Match existing localStorage pins created before defaults (slugified IDs like "italy-hill-x9k2")
-          const normName = String(place.name || "").trim().toLowerCase();
-          const lat = Number(place.lat);
-          const lon = Number(place.lon);
-          const match = DEFAULT_PLACES.find(d =>
-            (normName && d.name.trim().toLowerCase() === normName) ||
-            (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(d.lat - lat) < 0.01 && Math.abs(d.lon - lon) < 0.01)
-          );
-          if (match && DEFAULT_WEBCAMS[match.id]) {
-            DEFAULT_WEBCAMS[match.id].forEach(c => add(c.label, c.url, c.dist));
-          }
-        }
-        return list;
-      }
-
-      function loadPlaces() {
-        let places = null;
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (raw) {
-            const parsed = JSON.parse(raw);
-            if (Array.isArray(parsed) && parsed.length > 0) places = parsed;
-          }
-        } catch {}
-
-        if (!places) {
-          places = DEFAULT_PLACES.map(p => ({ ...p }));
-          try { localStorage.setItem(RESORT_SEED_KEY, "1"); } catch {}
-          return places;
-        }
-
-        // One-time append of Bristol Mountain & Holiday Valley for existing saved lists
-        let seeded = false;
-        try { seeded = localStorage.getItem(RESORT_SEED_KEY) === "1"; } catch {}
-        if (!seeded) {
-          let changed = false;
-          DEFAULT_PLACES.filter(d => d.reportKey).forEach(resort => {
-            if (!places.some(p => p.id === resort.id)) {
-              places.push({ ...resort });
-              changed = true;
-            }
-          });
-          try {
-            localStorage.setItem(RESORT_SEED_KEY, "1");
-            if (changed) localStorage.setItem(STORAGE_KEY, JSON.stringify(places));
-          } catch {}
-        }
-        return places;
-      }
-
-      function savePlaces() {
-        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.places)); } catch {}
-        if (nativeBridge && typeof nativeBridge.savePlaces === "function") {
-          nativeBridge.savePlaces({ places: state.places }).catch(err => console.warn("Native savePlaces failed:", err));
-        }
-      }
-
-      function normalizeAlertRule(raw) {
-        if (!raw || typeof raw !== "object") return { ...DEFAULT_ALERT_RULE };
-        const minSnow48In = Number(raw.minSnow48In);
-        const minBaseIn = Number(raw.minBaseIn);
-        const cooldownHours = Number(raw.cooldownHours);
-        const baseSource = BASE_SOURCE_LABELS[raw.baseSource] ? raw.baseSource : "best";
-        return {
-          enabled: Boolean(raw.enabled),
-          minSnow48In: Number.isFinite(minSnow48In) && minSnow48In > 0 ? minSnow48In : DEFAULT_ALERT_RULE.minSnow48In,
-          minBaseIn: Number.isFinite(minBaseIn) && minBaseIn >= 0 ? minBaseIn : DEFAULT_ALERT_RULE.minBaseIn,
-          baseSource,
-          cooldownHours: Number.isFinite(cooldownHours) && cooldownHours >= 1 ? Math.round(cooldownHours) : DEFAULT_ALERT_RULE.cooldownHours
-        };
-      }
-
-      function getEffectiveBase(place, data, source = "best") {
-        if (!data) return { baseIn: null, label: "Loading" };
-        const resortIn = (data.resort && !data.resort.error && Number.isFinite(data.resort.baseMaxIn))
-          ? data.resort.baseMaxIn
-          : (data.resort && !data.resort.error && Number.isFinite(data.resort.baseMinIn))
-            ? data.resort.baseMinIn
-            : null;
-        const snodasIn = Number.isFinite(data.snodas?.depthM) ? data.snodas.depthM * 39.3700787 : null;
-        const omIn = Number.isFinite(data.om?.current?.snowDepthM) ? data.om.current.snowDepthM * 39.3700787 : null;
-
-        if (source === "resort") return { baseIn: resortIn, label: "Official resort" };
-        if (source === "snodas") return { baseIn: snodasIn, label: "SNODAS" };
-        if (source === "open_meteo") return { baseIn: omIn, label: "Open-Meteo" };
-
-        if (resortIn != null) return { baseIn: resortIn, label: "Official resort" };
-        if (snodasIn != null) return { baseIn: snodasIn, label: "SNODAS" };
-        if (omIn != null) return { baseIn: omIn, label: "Open-Meteo" };
-        return { baseIn: null, label: "Unavailable" };
-      }
-
-      function evaluateAlertRule(place, data) {
-        const rule = normalizeAlertRule(place?.alert);
-        const snow48In = Number.isFinite(data?.om?.snow48Cm) ? data.om.snow48Cm * 0.393700787 : null;
-        const base = getEffectiveBase(place, data, rule.baseSource);
-        const rainRisk48 = Boolean(data?.om?.days?.slice(0, 2).some(d => d.rainRisk));
-        const readyBase = base.baseIn != null && base.baseIn >= rule.minBaseIn;
-        const readySnow = snow48In != null && snow48In > rule.minSnow48In;
-        const triggered = Boolean(rule.enabled && readyBase && readySnow);
-        let statusText = "Off";
-        if (rule.enabled) {
-          if (!data?.om) statusText = "Loading";
-          else if (triggered) statusText = "Triggered";
-          else if (base.baseIn == null) statusText = "Base N/A";
-          else if (!readyBase) statusText = "Needs base";
-          else statusText = "Watching";
-        }
-        return {
-          rule,
-          enabled: rule.enabled,
-          triggered,
-          readyBase,
-          readySnow,
-          snow48In,
-          baseIn: base.baseIn,
-          baseSourceLabel: base.label,
-          rainRisk48,
-          statusText
-        };
-      }
-
-      async function httpGetText(url, timeoutMs = 10000) {
-        if (nativeBridge && typeof nativeBridge.httpGet === "function") {
-          const res = await nativeBridge.httpGet({ url, timeoutMs });
-          if (!res || res.status < 200 || res.status >= 300) {
-            throw new Error(`HTTP ${res ? res.status : "error"}`);
-          }
-          return String(res.body || "");
-        }
-        const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
-        try {
-          const res = await fetch(url, ctrl ? { signal: ctrl.signal } : undefined);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return await res.text();
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
-      }
-
-      function loadPrefs() {
-        try {
-          const raw = localStorage.getItem(PREFS_KEY);
-          if (raw) return { unit: "imp", model: "best_match", view: "cards", sort: "custom", ...JSON.parse(raw) };
-        } catch {}
-        return { unit: "imp", model: "best_match", view: "cards", sort: "custom" };
-      }
-
-      function savePrefs() {
-        try { localStorage.setItem(PREFS_KEY, JSON.stringify(state.prefs)); } catch {}
-        if (nativeBridge && typeof nativeBridge.savePrefs === "function") {
-          nativeBridge.savePrefs({ prefs: state.prefs }).catch(err => console.warn("Native savePrefs failed:", err));
-        }
-      }
-
-      // Escaping & formatting helpers
-      function esc(str) {
-        return String(str ?? "")
-          .replace(/&/g, "&amp;")
-          .replace(/</g, "&lt;")
-          .replace(/>/g, "&gt;")
-          .replace(/"/g, "&quot;")
-          .replace(/'/g, "&#39;");
-      }
-
-      const isImp = () => state.prefs.unit === "imp";
-
-      function depthFromM(m, digits = 1) {
-        if (m == null || !Number.isFinite(m)) return "—";
-        if (isImp()) return `${(m * 39.3700787).toFixed(digits)} in`;
-        return `${(m * 100).toFixed(digits === 0 ? 0 : 1)} cm`;
-      }
-
-      function depthNumFromM(m) {
-        if (m == null || !Number.isFinite(m)) return null;
-        return isImp() ? m * 39.3700787 : m * 100;
-      }
-
-      function snowFromCm(cm, digits = 1) {
-        if (cm == null || !Number.isFinite(cm)) return "—";
-        if (isImp()) return `${(cm * 0.393700787).toFixed(digits)} in`;
-        return `${cm.toFixed(digits)} cm`;
-      }
-
-      function snowNumFromCm(cm) {
-        if (cm == null || !Number.isFinite(cm)) return 0;
-        return isImp() ? cm * 0.393700787 : cm;
-      }
-
-      function depthFromIn(inches, digits = 0) {
-        if (inches == null || !Number.isFinite(inches)) return "—";
-        if (isImp()) return `${digits === 0 ? Math.round(inches) : inches.toFixed(digits)} in`;
-        return `${Math.round(inches * 2.54)} cm`;
-      }
-
-      function depthRangeFromIn(minIn, maxIn) {
-        const hasMin = Number.isFinite(minIn);
-        const hasMax = Number.isFinite(maxIn);
-        if (!hasMin && !hasMax) return null;
-        if (hasMin && hasMax && minIn !== maxIn) {
-          if (isImp()) return `${Math.round(minIn)}–${Math.round(maxIn)} in`;
-          return `${Math.round(minIn * 2.54)}–${Math.round(maxIn * 2.54)} cm`;
-        }
-        return depthFromIn(hasMax ? maxIn : minIn, 0);
-      }
-
-      function depthUnit() { return isImp() ? "in" : "cm"; }
-      function elevUnit() { return isImp() ? "ft" : "m"; }
-
-      function elevFromM(m) {
-        if (m == null || !Number.isFinite(m)) return "—";
-        if (isImp()) return `${Math.round(m * 3.2808399).toLocaleString()} ft`;
-        return `${Math.round(m).toLocaleString()} m`;
-      }
-
-      function elevNumFromM(m) {
-        if (m == null || !Number.isFinite(m)) return null;
-        return isImp() ? m * 3.2808399 : m;
-      }
-
-      function tempFromC(c) {
-        if (c == null || !Number.isFinite(c)) return "—";
-        if (isImp()) return `${Math.round(c * 9 / 5 + 32)}°F`;
-        return `${Math.round(c)}°C`;
-      }
-
-      function windFromKmh(kmh) {
-        if (kmh == null || !Number.isFinite(kmh)) return "—";
-        if (isImp()) return `${Math.round(kmh * 0.621371)} mph`;
-        return `${Math.round(kmh)} km/h`;
-      }
-
-      function precipFromMm(mm) {
-        if (mm == null || !Number.isFinite(mm)) return "—";
-        if (isImp()) return `${(mm * 0.0393700787).toFixed(2)} in`;
-        return `${mm.toFixed(1)} mm`;
-      }
-
-      function compass(deg) {
-        if (deg == null || !Number.isFinite(deg)) return "";
-        const dirs = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
-        return dirs[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
-      }
-
-      function fmtDayShort(isoDate) {
-        const [y, m, d] = isoDate.split("-").map(Number);
-        const dt = new Date(y, m - 1, d);
-        return dt.toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" });
-      }
-
-      function fmtDayTiny(isoDate) {
-        const [y, m, d] = isoDate.split("-").map(Number);
-        const dt = new Date(y, m - 1, d);
-        return dt.toLocaleDateString(undefined, { weekday: "narrow" });
-      }
-
-      function fmtTime(iso) {
-        if (!iso) return "—";
-        const part = iso.split("T")[1];
-        if (!part) return iso;
-        const [hh, mm] = part.split(":").map(Number);
-        const ampm = hh >= 12 ? "PM" : "AM";
-        const h12 = hh % 12 || 12;
-        return `${h12}:${String(mm).padStart(2, "0")} ${ampm}`;
-      }
-
-      function wmoInfo(code) {
-        return WMO[code] || ["Unknown", "•"];
-      }
-
-      function slugify(name) {
-        const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "spot";
-        return `${base}-${Math.random().toString(36).slice(2, 6)}`;
-      }
-
-      // Data fetching
-      async function fetchOpenMeteoBatch(places, model) {
-        if (!places.length) return [];
-        const lats = places.map(p => p.lat.toFixed(4)).join(",");
-        const lons = places.map(p => p.lon.toFixed(4)).join(",");
-        const url = new URL("https://api.open-meteo.com/v1/forecast");
-        url.searchParams.set("latitude", lats);
-        url.searchParams.set("longitude", lons);
-        url.searchParams.set("current", "temperature_2m,snow_depth,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code");
-        url.searchParams.set("hourly", "snowfall,snow_depth,freezing_level_height,temperature_2m");
-        url.searchParams.set("daily", "weather_code,temperature_2m_max,temperature_2m_min,snowfall_sum,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset");
-        url.searchParams.set("past_days", "1");
-        url.searchParams.set("forecast_days", String(FORECAST_DAYS));
-        url.searchParams.set("timezone", "auto");
-        url.searchParams.set("models", model);
-
-        const res = await fetch(url.toString());
-        if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
-        const json = await res.json();
-        return Array.isArray(json) ? json : [json];
-      }
-
-      const SNODAS_CACHE_KEY = "snowbase_snodas_cache_v1";
-      const SNODAS_TTL_MS = 60 * 60 * 1000; // SNODAS updates once daily (06:00 UTC)
-
-      function readSnodasCache() {
-        try {
-          const raw = localStorage.getItem(SNODAS_CACHE_KEY);
-          return raw ? JSON.parse(raw) : {};
-        } catch { return {}; }
-      }
-
-      function writeSnodasCache(cache) {
-        try { localStorage.setItem(SNODAS_CACHE_KEY, JSON.stringify(cache)); } catch {}
-      }
-
-      function snodasCacheKey(lat, lon) {
-        return `${lat.toFixed(4)},${lon.toFixed(4)}`;
-      }
-
-      function getCachedSnodas(lat, lon) {
-        const entry = readSnodasCache()[snodasCacheKey(lat, lon)];
-        if (!entry || !entry.ts) return null;
-        if (Date.now() - entry.ts > SNODAS_TTL_MS) return null;
-        return entry.data;
-      }
-
-      function setCachedSnodas(lat, lon, data) {
-        const cache = readSnodasCache();
-        cache[snodasCacheKey(lat, lon)] = { ts: Date.now(), data };
-        // Keep cache bounded to 50 entries
-        const keys = Object.keys(cache);
-        if (keys.length > 50) {
-          keys.sort((a, b) => (cache[a].ts || 0) - (cache[b].ts || 0))
-            .slice(0, keys.length - 50)
-            .forEach(k => delete cache[k]);
-        }
-        writeSnodasCache(cache);
-      }
-
-      async function fetchSnodasPoint(lat, lon, { force = false } = {}) {
-        if (!force) {
-          const cached = getCachedSnodas(lat, lon);
-          if (cached) return { ...cached, cached: true };
-        }
-
-        const extent = `${(lon - 0.05).toFixed(4)},${(lat - 0.05).toFixed(4)},${(lon + 0.05).toFixed(4)},${(lat + 0.05).toFixed(4)}`;
-        const geometry = JSON.stringify({ x: lon, y: lat, spatialReference: { wkid: 4326 } });
-
-        // Single combined request returns Depth (L2/L3) + SWE (L6/L7) + valid timestamps
-        const u = new URL(`${NOAA_BASE}/identify`);
-        u.searchParams.set("f", "json");
-        u.searchParams.set("geometry", geometry);
-        u.searchParams.set("geometryType", "esriGeometryPoint");
-        u.searchParams.set("sr", "4326");
-        u.searchParams.set("layers", "all:0,4");
-        u.searchParams.set("tolerance", "1");
-        u.searchParams.set("mapExtent", extent);
-        u.searchParams.set("imageDisplay", "400,400,96");
-        u.searchParams.set("returnGeometry", "false");
-        const url = u.toString();
-
-        const parseVal = (val) => {
-          if (val == null) return null;
-          const s = String(val).trim().toLowerCase();
-          if (!s || s === "nodata" || s === "null" || s === "nan") return null;
-          const n = parseFloat(s);
-          if (!Number.isFinite(n) || n < 0 || n > 5000) return null;
-          return n;
-        };
-
-        let json;
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try {
-            const text = await httpGetText(url, 10000);
-            json = JSON.parse(text);
-            break;
-          } catch (err) {
-            if (attempt === 1) throw err;
-            await new Promise(r => setTimeout(r, 600));
-          }
-        }
-        const results = json.results || [];
-        const dImg = results.find(r => r.layerId === 3);
-        const sImg = results.find(r => r.layerId === 7);
-        const fp = results.find(r => r.layerId === 2 || r.layerId === 6 || (r.attributes && r.attributes.idp_validtime));
-        const depthM = dImg ? parseVal(dImg.attributes?.["Service Pixel Value"]) : null;
-        const sweMm = sImg ? parseVal(sImg.attributes?.["Service Pixel Value"]) : null;
-        const validTime = fp?.attributes?.idp_validtime || null;
-
-        const data = { depthM, sweMm, validTime };
-        if (depthM != null || validTime != null) setCachedSnodas(lat, lon, data);
-        return data;
-      }
-
-      const RESORT_CACHE_KEY = "snowbase_resort_cache_v1";
-      const RESORT_TTL_MS = 60 * 60 * 1000;              // Normal cache: 60 min (resorts update 1-3x/day)
-      const RESORT_REFRESH_COOLDOWN_MS = 10 * 60 * 1000; // Manual Refresh min interval: 10 min
-      const RESORT_ERR_TTL_MS = 15 * 60 * 1000;          // Error backoff: 15 min
-      const resortInFlight = {};
-
-      function readResortCache() {
-        try {
-          const raw = localStorage.getItem(RESORT_CACHE_KEY);
-          return raw ? JSON.parse(raw) : {};
-        } catch { return {}; }
-      }
-
-      function getCachedResort(key, { maxAgeMs = RESORT_TTL_MS } = {}) {
-        const entry = readResortCache()[key];
-        if (!entry || !entry.ts) return null;
-        const ttl = entry.error ? RESORT_ERR_TTL_MS : maxAgeMs;
-        if (Date.now() - entry.ts > ttl) return null;
-        if (entry.error) {
-          return entry.data ? { ...entry.data, stale: true } : { error: true, sourceUrl: RESORT_SOURCES[key]?.pageUrl };
-        }
-        return entry.data || null;
-      }
-
-      function setCachedResort(key, data, { isError = false } = {}) {
-        const cache = readResortCache();
-        const prev = cache[key];
-        const now = Date.now();
-        // Keep last good report on transient errors so UI stays useful during backoff
-        const storedData = isError ? (prev?.data && !prev.data.error ? prev.data : data) : data;
-        cache[key] = { ts: now, lastAttemptTs: now, error: isError, data: storedData };
-        try { localStorage.setItem(RESORT_CACHE_KEY, JSON.stringify(cache)); } catch {}
-      }
-
-      function parseInchesRange(raw) {
-        if (!raw) return { minIn: null, maxIn: null };
-        const nums = String(raw).match(/\d+(?:\.\d+)?/g);
-        if (!nums || !nums.length) return { minIn: null, maxIn: null };
-        const a = parseFloat(nums[0]);
-        const b = nums.length > 1 ? parseFloat(nums[1]) : a;
-        if (!Number.isFinite(a) || !Number.isFinite(b)) return { minIn: null, maxIn: null };
-        return { minIn: Math.min(a, b), maxIn: Math.max(a, b) };
-      }
-
-      function cleanText(str) {
-        return String(str || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
-      }
-
-      function parseHolidayValleyReport(html, sourceUrl) {
-        const doc = new DOMParser().parseFromString(html, "text/html");
-        const findBigNumber = (labelRe) => {
-          const headings = [...doc.querySelectorAll("h3.box-label, h3")];
-          const h = headings.find(el => labelRe.test(cleanText(el.textContent)));
-          const valEl = h?.parentElement?.querySelector(".big-number");
-          return valEl ? cleanText(valEl.textContent) : null;
-        };
-
-        const rawBase = findBigNumber(/base\s*depth/i) || cleanText(doc.querySelector(".conditions-widget .snow-value")?.textContent);
-        const raw24 = findBigNumber(/past\s*24\s*hrs?/i);
-        const rawSeason = findBigNumber(/season\s*total/i);
-
-        const base = parseInchesRange(rawBase);
-        const past24 = parseInchesRange(raw24);
-        const season = parseInchesRange(rawSeason);
-
-        const numVar = (name) => {
-          const m = html.match(new RegExp(`var\\s+${name}\\s*=\\s*(\\d+)`));
-          return m ? parseInt(m[1], 10) : null;
-        };
-        const liftsOpen = numVar("liftsValue") ?? numVar("liftsValueWidget");
-        const liftsTotal = numVar("totalValueLift") ?? numVar("totalValueLiftWidget");
-        const trailsOpen = numVar("trailsValue") ?? numVar("trailsValueWidget");
-        const trailsTotal = numVar("totalTrail") ?? numVar("totalTrailWidget");
-
-        const noteEl = doc.querySelector(".comments .comment-text p");
-        const note = noteEl ? cleanText(noteEl.textContent) : "";
-        const isOpen = (liftsOpen != null && liftsOpen > 0) || (trailsOpen != null && trailsOpen > 0) || (base.maxIn != null && base.maxIn > 0);
-
-        return {
-          source: "Holiday Valley",
-          sourceUrl,
-          isOpen,
-          statusText: isOpen ? "Open" : "Closed / Pre-season",
-          baseMinIn: base.minIn,
-          baseMaxIn: base.maxIn,
-          past24In: past24.maxIn,
-          seasonIn: season.maxIn,
-          liftsOpen,
-          liftsTotal,
-          trailsOpen,
-          trailsTotal,
-          updated: null,
-          note
-        };
-      }
-
-      function parseBristolReport(json, sourceUrl) {
-        const html = json?.content?.rendered || "";
-        const doc = new DOMParser().parseFromString(html, "text/html");
-        doc.querySelectorAll("style, script").forEach(el => el.remove());
-
-        let liftsOpen = 0, liftsTotal = 0;
-        let trailsOpen = 0, trailsTotal = 0;
-        let sawLiftTable = false, sawTrailTable = false;
-
-        doc.querySelectorAll("table").forEach(table => {
-          const headerRow = table.querySelector("tr");
-          if (!headerRow) return;
-          const headers = [...headerRow.querySelectorAll("th, td")].map(c => cleanText(c.textContent).toLowerCase());
-          const dataRows = [...table.querySelectorAll("tr")].slice(1);
-          if (headers[0] === "lift" && headers.includes("status")) {
-            sawLiftTable = true;
-            dataRows.forEach(r => {
-              const cells = r.querySelectorAll("td");
-              if (cells.length < 2) return;
-              liftsTotal++;
-              if (/^open/i.test(cleanText(cells[1].textContent))) liftsOpen++;
-            });
-          } else if (headers[0] === "trail" && headers.includes("status") && headers.some(h => h.includes("surface"))) {
-            // Exclude Nordic loop table (comments contain "km loop")
-            const isNordic = dataRows.some(r => /km\s*loop/i.test(cleanText(r.textContent)));
-            if (isNordic) return;
-            sawTrailTable = true;
-            dataRows.forEach(r => {
-              const cells = r.querySelectorAll("td");
-              if (cells.length < 2) return;
-              trailsTotal++;
-              if (/^open/i.test(cleanText(cells[1].textContent))) trailsOpen++;
-            });
-          }
-        });
-
-        const updatedEl = doc.querySelector(".last-modified-timestamp");
-        const updated = updatedEl ? cleanText(updatedEl.textContent) : (json?.modified_gmt ? `${json.modified_gmt.replace("T", " ").slice(0, 16)} UTC` : null);
-
-        // Extract surface conditions note
-        const fullText = cleanText(doc.body?.textContent);
-        let note = "";
-        const scHead = [...doc.querySelectorAll("h2, h3, h4")].find(h => /surface\s*conditions/i.test(cleanText(h.textContent)));
-        if (scHead) {
-          const sections = [...doc.querySelectorAll(".avia_textblock")];
-          const idx = sections.findIndex(s => s.contains(scHead));
-          if (idx >= 0 && sections[idx + 1]) {
-            const clone = sections[idx + 1].cloneNode(true);
-            clone.querySelectorAll("a, strong").forEach(el => {
-              if (/season\s*pass/i.test(el.textContent)) el.remove();
-            });
-            note = cleanText(clone.textContent).replace(/Last Updated:.*$/i, "").replace(/Get your\s+[\d\s–-]*!/gi, "").trim();
-          }
-        }
-
-        // Defensively extract numeric base depth if Bristol adds one during the season
-        // Require either "base depth" wording or an explicit inch unit to avoid false matches (e.g. years)
-        const baseMatch = (note + " " + fullText).match(/\b(?:base\s*depth\s*[:\-]?\s*(\d+(?:\.\d+)?)(?:\s*(?:"|″|in\.?|inches))?(?:\s*(?:[-–]|to)\s*(\d+(?:\.\d+)?)(?:\s*(?:"|″|in\.?|inches))?)?|base\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(?:"|″|in\.?|inches)(?:\s*(?:[-–]|to)\s*(\d+(?:\.\d+)?)\s*(?:"|″|in\.?|inches)?)?)/i);
-        const base = baseMatch ? parseInchesRange(baseMatch[0]) : { minIn: null, maxIn: null };
-        const isOpen = (sawLiftTable && liftsOpen > 0) || (sawTrailTable && trailsOpen > 0);
-
-        return {
-          source: "Bristol Mountain",
-          sourceUrl,
-          isOpen,
-          statusText: isOpen ? "Open" : "Closed / Pre-season",
-          baseMinIn: base.minIn,
-          baseMaxIn: base.maxIn,
-          past24In: null,
-          seasonIn: null,
-          liftsOpen: sawLiftTable ? liftsOpen : null,
-          liftsTotal: sawLiftTable ? liftsTotal : null,
-          trailsOpen: sawTrailTable ? trailsOpen : null,
-          trailsTotal: sawTrailTable ? trailsTotal : null,
-          updated,
-          note
-        };
-      }
-
-      async function fetchResortReport(reportKey, { force = false } = {}) {
-        const src = RESORT_SOURCES[reportKey];
-        if (!src) return null;
-
-        const entry = readResortCache()[reportKey];
-        const now = Date.now();
-        if (force) {
-          const lastAttempt = entry?.lastAttemptTs || entry?.ts || 0;
-          if (lastAttempt && now - lastAttempt < RESORT_REFRESH_COOLDOWN_MS) {
-            if (entry?.data) return { ...entry.data, cached: true, stale: Boolean(entry.error) };
-            if (entry?.error) return { error: true, sourceUrl: src.pageUrl };
-          }
-        } else {
-          const cached = getCachedResort(reportKey);
-          if (cached) return { ...cached, cached: true };
-        }
-
-        if (resortInFlight[reportKey]) return resortInFlight[reportKey];
-
-        const job = (async () => {
-          try {
-            const body = await httpGetText(src.fetchUrl, 10000);
-            const data = src.kind === "bristol_wp"
-              ? parseBristolReport(JSON.parse(body), src.pageUrl)
-              : parseHolidayValleyReport(body, src.pageUrl);
-            setCachedResort(reportKey, data, { isError: false });
-            return data;
-          } catch (err) {
-            const fallback = { error: true, sourceUrl: src.pageUrl };
-            setCachedResort(reportKey, fallback, { isError: true });
-            throw err;
-          } finally {
-            delete resortInFlight[reportKey];
-          }
-        })();
-
-        resortInFlight[reportKey] = job;
-        return job;
-      }
-
-      async function fetchModelComparison(place) {
-        const key = `${place.lat.toFixed(4)},${place.lon.toFixed(4)}`;
-        const cached = state.modelCompareCache[key];
-        if (cached && Date.now() - cached.ts < 10 * 60 * 1000) return cached.data;
-
-        const models = ["gfs_seamless", "ecmwf_ifs025", "icon_seamless", "gem_seamless"];
-        const url = new URL("https://api.open-meteo.com/v1/forecast");
-        url.searchParams.set("latitude", place.lat.toFixed(4));
-        url.searchParams.set("longitude", place.lon.toFixed(4));
-        url.searchParams.set("hourly", "snowfall,snow_depth");
-        url.searchParams.set("forecast_days", String(FORECAST_DAYS));
-        url.searchParams.set("timezone", "auto");
-        url.searchParams.set("models", models.join(","));
-
-        const res = await fetch(url.toString());
-        if (!res.ok) throw new Error(`Model compare HTTP ${res.status}`);
-        const json = await res.json();
-
-        const times = json.hourly?.time || [];
-        const out = models.map(m => {
-          const sf = json.hourly?.[`snowfall_${m}`] || [];
-          const sd = json.hourly?.[`snow_depth_${m}`] || [];
-          const currentDepthM = sd.find(v => v != null && Number.isFinite(v)) ?? null;
-          const totalSnowCm = sf.reduce((sum, v) => sum + (Number.isFinite(v) ? v : 0), 0);
-          // Daily series (10 days)
-          const daily = [];
-          for (let d = 0; d < FORECAST_DAYS; d++) {
-            const slice = sf.slice(d * 24, (d + 1) * 24);
-            const sum = slice.reduce((a, v) => a + (Number.isFinite(v) ? v : 0), 0);
-            daily.push(sum);
-          }
-          return { model: m, ...MODEL_META[m], currentDepthM, totalSnowCm, daily, times };
-        });
-
-        state.modelCompareCache[key] = { ts: Date.now(), data: out };
-        return out;
-      }
-
-      function processOpenMeteo(raw) {
-        const elevM = Number.isFinite(raw.elevation) ? raw.elevation : null;
-        const dTimes = raw.daily?.time || [];
-        const hTimes = raw.hourly?.time || [];
-
-        // Index 0 is yesterday (past_days=1), index 1..10 are the 10-day forecast
-        const offset = dTimes.length > FORECAST_DAYS ? dTimes.length - FORECAST_DAYS : 0;
-
-        // Compute past 24h snowfall ending at current hour
-        let past24Cm = 0;
-        const curTime = raw.current?.time;
-        if (curTime && hTimes.length) {
-          const curHourPrefix = curTime.slice(0, 13);
-          let idx = hTimes.findIndex(t => t.startsWith(curHourPrefix));
-          if (idx < 0) idx = Math.min(24, hTimes.length - 1);
-          const start = Math.max(0, idx - 23);
-          for (let i = start; i <= idx; i++) {
-            const v = raw.hourly.snowfall?.[i];
-            if (Number.isFinite(v)) past24Cm += v;
-          }
-        } else if (offset > 0) {
-          past24Cm = raw.daily.snowfall_sum?.[0] ?? 0;
-        }
-
-        // Build 10-day array
-        const days = [];
-        for (let i = 0; i < FORECAST_DAYS; i++) {
-          const di = offset + i;
-          if (di >= dTimes.length) break;
-          const date = dTimes[di];
-
-          // Match hourly slots for this day
-          const snowDepths = [];
-          const freezeLevels = [];
-          const temps = [];
-          for (let h = 0; h < hTimes.length; h++) {
-            if (hTimes[h].startsWith(date)) {
-              const sd = raw.hourly.snow_depth?.[h];
-              const fl = raw.hourly.freezing_level_height?.[h];
-              const tp = raw.hourly.temperature_2m?.[h];
-              if (Number.isFinite(sd)) snowDepths.push(sd);
-              if (Number.isFinite(fl)) freezeLevels.push(fl);
-              if (Number.isFinite(tp)) temps.push(tp);
-            }
-          }
-
-          const endDepthM = snowDepths.length ? snowDepths[snowDepths.length - 1] : null;
-          const avgDepthM = snowDepths.length ? snowDepths.reduce((a, b) => a + b, 0) / snowDepths.length : null;
-          const maxFreezeM = freezeLevels.length ? Math.max(...freezeLevels) : null;
-          const minFreezeM = freezeLevels.length ? Math.min(...freezeLevels) : null;
-          const avgFreezeM = freezeLevels.length ? freezeLevels.reduce((a, b) => a + b, 0) / freezeLevels.length : null;
-
-          const snowfallCm = Number.isFinite(raw.daily.snowfall_sum?.[di]) ? raw.daily.snowfall_sum[di] : 0;
-          const precipMm = Number.isFinite(raw.daily.precipitation_sum?.[di]) ? raw.daily.precipitation_sum[di] : 0;
-          const tMaxC = Number.isFinite(raw.daily.temperature_2m_max?.[di]) ? raw.daily.temperature_2m_max[di] : null;
-          const tMinC = Number.isFinite(raw.daily.temperature_2m_min?.[di]) ? raw.daily.temperature_2m_min[di] : null;
-
-          // Rain-on-snow / mixed precip risk heuristic: notable liquid precip when freezing level > elevation or high > 35°F (1.8°C)
-          // Open-Meteo default snowfall (cm) uses ~7:1 ratio, so liquid eq ≈ snowfallCm * (10 / 7) mm
-          const snowWaterMm = snowfallCm * (10 / 7);
-          const liquidMm = Math.max(0, precipMm - snowWaterMm);
-          const rainRisk = (liquidMm >= 1.5 && ((elevM != null && avgFreezeM != null && avgFreezeM > elevM + 100) || (tMaxC != null && tMaxC > 1.8)))
-            || (tMaxC != null && tMaxC > 3.5 && liquidMm >= 2.0);
-
-          days.push({
-            date,
-            code: raw.daily.weather_code?.[di] ?? 0,
-            tMaxC,
-            tMinC,
-            snowfallCm,
-            precipMm,
-            precipProb: raw.daily.precipitation_probability_max?.[di] ?? null,
-            windMaxKmh: raw.daily.wind_speed_10m_max?.[di] ?? null,
-            gustMaxKmh: raw.daily.wind_gusts_10m_max?.[di] ?? null,
-            sunrise: raw.daily.sunrise?.[di] ?? null,
-            sunset: raw.daily.sunset?.[di] ?? null,
-            endDepthM,
-            avgDepthM,
-            minFreezeM,
-            maxFreezeM,
-            avgFreezeM,
-            rainRisk
-          });
-        }
-
-        const totalSnow10Cm = days.reduce((s, d) => s + d.snowfallCm, 0);
-        const snow48Cm = (days[0]?.snowfallCm || 0) + (days[1]?.snowfallCm || 0);
-        const peakDay = days.reduce((best, d) => (!best || d.snowfallCm > best.snowfallCm ? d : best), null);
-        const rainRiskDays = days.filter(d => d.rainRisk).length;
-        const endDepthM = days.length ? days[days.length - 1].endDepthM : null;
-
-        return {
-          elevM,
-          current: {
-            time: raw.current?.time ?? null,
-            tempC: raw.current?.temperature_2m ?? null,
-            snowDepthM: Number.isFinite(raw.current?.snow_depth) ? raw.current.snow_depth : null,
-            windKmh: raw.current?.wind_speed_10m ?? null,
-            gustKmh: raw.current?.wind_gusts_10m ?? null,
-            windDir: raw.current?.wind_direction_10m ?? null,
-            code: raw.current?.weather_code ?? 0
-          },
-          past24Cm,
-          days,
-          totalSnow10Cm,
-          snow48Cm,
-          peakDay,
-          rainRiskDays,
-          endDepthM
-        };
-      }
-
-      async function refreshAll({ forceSnodas = false, skipSnodas = false } = {}) {
-        const refreshBtn = document.getElementById("refreshBtn");
-        refreshBtn.disabled = true;
-        refreshBtn.textContent = "Loading…";
-        state.snodasError = false;
-        setNotice("");
-
-        renderPlaces(); // show loading shimmer if empty
-
-        try {
-          const omBatch = await fetchOpenMeteoBatch(state.places, state.prefs.model);
-          // Render Open-Meteo immediately (+ any cached SNODAS) so NOAA never blocks the dashboard
-          const omProcessed = omBatch.map(processOpenMeteo);
-          state.places.forEach((p, idx) => {
-            const reportKey = getReportKey(p);
-            const cachedSn = (!forceSnodas) ? getCachedSnodas(p.lat, p.lon) : null;
-            const prevSnodas = state.dataById[p.id]?.snodas || cachedSn || { depthM: null, sweMm: null, validTime: null, loading: !skipSnodas };
-            const cachedRp = reportKey ? getCachedResort(reportKey) : null;
-            const prevResort = reportKey
-              ? (state.dataById[p.id]?.resort || cachedRp || { loading: !skipSnodas, sourceUrl: RESORT_SOURCES[reportKey].pageUrl })
-              : null;
-            state.dataById[p.id] = {
-              om: omProcessed[idx],
-              snodas: prevSnodas,
-              resort: prevResort,
-              model: state.prefs.model
-            };
-          });
-          state.lastUpdated = new Date();
-          state.modelCompareCache = {};
-          renderAll();
-          if (state.openDetailId) openDetail(state.openDetailId, true);
-
-          if (!skipSnodas) {
-            // Fetch official resort snow reports in parallel (non-blocking)
-            const resortJobs = state.places
-              .map(p => ({ p, reportKey: getReportKey(p) }))
-              .filter(x => x.reportKey)
-              .map(async ({ p, reportKey }) => {
-                try {
-                  const rp = await fetchResortReport(reportKey, { force: forceSnodas });
-                  if (state.dataById[p.id]) {
-                    state.dataById[p.id].resort = rp;
-                    renderAll();
-                    if (state.openDetailId === p.id) openDetail(p.id, true);
-                  }
-                } catch (err) {
-                  console.warn("Resort report failed for", p.name, err);
-                  const fallback = getCachedResort(reportKey) || { error: true, sourceUrl: RESORT_SOURCES[reportKey].pageUrl };
-                  if (state.dataById[p.id]) {
-                    state.dataById[p.id].resort = fallback;
-                    renderAll();
-                    if (state.openDetailId === p.id) openDetail(p.id, true);
-                  }
-                }
-              });
-
-            // Fetch NOAA SNODAS with concurrency cap of 3 (1 combined Depth+SWE call/spot, 1 retry, 60-min cache)
-            const snodasResults = new Array(state.places.length);
-            let cursor = 0;
-            const worker = async () => {
-              while (cursor < state.places.length) {
-                const i = cursor++;
-                const p = state.places[i];
-                try {
-                  const sn = await fetchSnodasPoint(p.lat, p.lon, { force: forceSnodas });
-                  snodasResults[i] = sn;
-                  if (state.dataById[p.id]) {
-                    state.dataById[p.id].snodas = sn;
-                    renderAll();
-                    if (state.openDetailId === p.id) openDetail(p.id, true);
-                  }
-                } catch (err) {
-                  state.snodasError = true;
-                  console.warn("SNODAS failed for", p.name, err);
-                  const fallback = getCachedSnodas(p.lat, p.lon) || { depthM: null, sweMm: null, validTime: null, error: true };
-                  snodasResults[i] = fallback;
-                  if (state.dataById[p.id]) {
-                    state.dataById[p.id].snodas = fallback;
-                    renderAll();
-                    if (state.openDetailId === p.id) openDetail(p.id, true);
-                  }
-                }
-              }
-            };
-            await Promise.all([
-              ...resortJobs,
-              ...Array.from({ length: Math.min(3, state.places.length) }, worker)
-            ]);
-
-            const firstValid = snodasResults.find(s => s?.validTime)?.validTime;
-            if (firstValid) {
-              document.getElementById("snodasTimeNote").textContent = `NOAA SNODAS valid ${firstValid} UTC (~1 km grid, cached 1h) · Click anywhere on the map to inspect a spot.`;
-            }
-
-            if (state.snodasError) {
-              const isFile = location.protocol === "file:";
-              setNotice(isFile
-                ? "NOAA SNODAS blocks direct browser requests from file:// (Origin: null). Open-Meteo depth & 10-day forecasts work fine here — host this file on GitHub Pages, Cloudflare Pages, or Netlify Drop to also enable live NOAA ~1 km snow depth & map overlay."
-                : "NOAA SNODAS timed out or didn't respond for one or more spots (temporary service hiccup or outside continental US). Open-Meteo depth and 10-day forecasts are loaded.");
-            }
-          }
-        } catch (err) {
-          console.error(err);
-          setNotice(`Could not load forecast data: ${err.message}. Check your connection and click Refresh.`);
-        } finally {
-          refreshBtn.disabled = false;
-          refreshBtn.textContent = "↻ Refresh";
-          renderAll();
-          if (state.openDetailId) openDetail(state.openDetailId, true);
-        }
-      }
-
-      function setNotice(msg) {
-        const el = document.getElementById("statusNotice");
-        if (!msg) {
-          el.classList.add("hidden");
-          el.textContent = "";
-        } else {
-          el.classList.remove("hidden");
-          el.textContent = msg;
-        }
-      }
-
-      // Sorting
-      function getSortedPlaces() {
-        const list = state.places.map((p, idx) => ({ p, idx, d: state.dataById[p.id] }));
-        const key = state.prefs.sort;
-        if (key === "custom") return list.map(x => x.p);
-
-        const metric = (item) => {
-          const d = item.d;
-          if (!d) return -Infinity;
-          switch (key) {
-            case "snodas_desc": return d.snodas?.depthM ?? -1;
-            case "om_desc": return d.om?.current?.snowDepthM ?? -1;
-            case "reported_desc": return d.resort?.baseMaxIn ?? (d.resort?.baseMinIn ?? -1);
-            case "past24_desc": return d.om?.past24Cm ?? -1;
-            case "snow48_desc": return d.om?.snow48Cm ?? -1;
-            case "snow10_desc": return d.om?.totalSnow10Cm ?? -1;
-            case "end_desc": return d.om?.endDepthM ?? -1;
-            case "name": return item.p.name.toLowerCase();
-            default: return item.idx;
-          }
-        };
-
-        list.sort((a, b) => {
-          const ma = metric(a), mb = metric(b);
-          if (key === "name") return ma.localeCompare(mb);
-          if (mb !== ma) return mb - ma;
-          return a.idx - b.idx;
-        });
-        return list.map(x => x.p);
-      }
-
-      // Mini SVG Spark Bars (10-day snowfall)
-      function renderSparkBars(days, width = 220, height = 38) {
-        if (!days?.length) return "";
-        const vals = days.map(d => snowNumFromCm(d.snowfallCm));
-        const max = Math.max(isImp() ? 2 : 5, ...vals);
-        const gap = 3;
-        const barW = (width - gap * (days.length - 1)) / days.length;
-        const bars = days.map((d, i) => {
-          const v = vals[i];
-          const bh = Math.max(v > 0.05 ? 3 : 1.5, (v / max) * (height - 14));
-          const x = i * (barW + gap);
-          const y = height - 12 - bh;
-          const color = d.rainRisk ? "#f5a623" : v >= (isImp() ? 1.5 : 3.8) ? "#56c596" : v > 0.05 ? "#7ec8f2" : "#253847";
-          return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${color}"><title>${esc(fmtDayShort(d.date))}: ${esc(snowFromCm(d.snowfallCm))}${d.rainRisk ? " (rain risk)" : ""}</title></rect>
-            <text x="${(x + barW / 2).toFixed(1)}" y="${height - 2}" text-anchor="middle" font-size="8.5" fill="#7f97aa">${esc(fmtDayTiny(d.date))}</text>`;
-        }).join("");
-        return `<svg viewBox="0 0 ${width} ${height}" width="100%" height="${height}" role="img" aria-label="10-day snowfall bars">${bars}</svg>`;
-      }
-
-      // Render KPIs
-      function renderKpis() {
-        const items = state.places.map(p => ({ p, d: state.dataById[p.id] })).filter(x => x.d?.om);
-        if (!items.length) return;
-
-        const bestSnodas = items.filter(x => x.d.snodas?.depthM != null).sort((a, b) => b.d.snodas.depthM - a.d.snodas.depthM)[0];
-        const bestOM = [...items].sort((a, b) => (b.d.om.current.snowDepthM ?? -1) - (a.d.om.current.snowDepthM ?? -1))[0];
-        if (bestSnodas) {
-          document.getElementById("kpiDeepVal").textContent = depthFromM(bestSnodas.d.snodas.depthM);
-          document.getElementById("kpiDeepSub").textContent = `${bestSnodas.p.name} · OM: ${depthFromM(bestSnodas.d.om.current.snowDepthM)}`;
-        } else {
-          document.getElementById("kpiDeepVal").textContent = depthFromM(bestOM.d.om.current.snowDepthM);
-          document.getElementById("kpiDeepSub").textContent = `${bestOM.p.name} (Open-Meteo)`;
-        }
-
-        const best10 = [...items].sort((a, b) => b.d.om.totalSnow10Cm - a.d.om.totalSnow10Cm)[0];
-        document.getElementById("kpiSnowVal").textContent = snowFromCm(best10.d.om.totalSnow10Cm);
-        document.getElementById("kpiSnowSub").textContent = `${best10.p.name} · Peak ${best10.d.om.peakDay ? fmtDayShort(best10.d.om.peakDay.date) : "—"}`;
-
-        const best48 = [...items].sort((a, b) => b.d.om.snow48Cm - a.d.om.snow48Cm)[0];
-        document.getElementById("kpi48Val").textContent = snowFromCm(best48.d.om.snow48Cm);
-        document.getElementById("kpi48Sub").textContent = best48.p.name;
-
-        const bestEnd = [...items].sort((a, b) => (b.d.om.endDepthM ?? -1) - (a.d.om.endDepthM ?? -1))[0];
-        document.getElementById("kpiEndVal").textContent = depthFromM(bestEnd.d.om.endDepthM);
-        document.getElementById("kpiEndSub").textContent = `${bestEnd.p.name} (${MODEL_META[state.prefs.model].label})`;
-      }
-
-      // Render Cards & Table
-      function renderPlaces() {
-        const sorted = getSortedPlaces();
-        const grid = document.getElementById("cardsGrid");
-        const tbody = document.getElementById("compareTbody");
-
-        grid.classList.toggle("hidden", state.prefs.view !== "cards");
-        document.getElementById("tableWrap").classList.toggle("hidden", state.prefs.view !== "table");
-
-        grid.innerHTML = sorted.map(p => {
-          const d = state.dataById[p.id];
-          if (!d) {
-            return `<article class="card loading" data-id="${esc(p.id)}">
-              <div class="card-head"><div><div class="card-title">${esc(p.name)}</div><div class="card-sub">${esc(p.note || `${p.lat.toFixed(3)}, ${p.lon.toFixed(3)}`)}</div></div></div>
-              <div class="meta-line">Loading snow depth &amp; 10-day forecast…</div>
-            </article>`;
-          }
-          const om = d.om;
-          const sn = d.snodas;
-          const rp = d.resort;
-          const [, curIcon] = wmoInfo(om.current.code);
-          const today = om.days[0];
-          const badge = om.snow48Cm >= 5.0
-            ? `<span class="pill pill-fresh">+${esc(snowFromCm(om.snow48Cm))} / 48h</span>`
-            : om.totalSnow10Cm >= 7.5
-              ? `<span class="pill pill-snow">${esc(snowFromCm(om.totalSnow10Cm))} / 10d</span>`
-              : om.rainRiskDays > 0
-                ? `<span class="pill pill-warn">${om.rainRiskDays} rain risk</span>`
-                : `<span class="pill pill-muted">${esc(tempFromC(om.current.tempC))} ${curIcon}</span>`;
-
-          let resortHtml = "";
-          if (rp) {
-            const baseTxt = depthRangeFromIn(rp.baseMinIn, rp.baseMaxIn);
-            const ltParts = [];
-            if (rp.liftsOpen != null && rp.liftsTotal != null) ltParts.push(`${rp.liftsOpen}/${rp.liftsTotal} lifts`);
-            if (rp.trailsOpen != null && rp.trailsTotal != null) ltParts.push(`${rp.trailsOpen}/${rp.trailsTotal} trails`);
-            const subParts = [];
-            if (rp.past24In != null) subParts.push(`24h: ${depthFromIn(rp.past24In, 0)}`);
-            if (rp.seasonIn != null) subParts.push(`Season: ${depthFromIn(rp.seasonIn, 0)}`);
-            if (rp.updated) subParts.push(`Upd. ${rp.updated}`);
-            const closedCls = rp.isOpen ? "" : " is-closed";
-            const dotColor = rp.isOpen ? "var(--good)" : "var(--dim)";
-            const rightTop = rp.loading ? "Loading…" : rp.error ? "Unavailable" : (rp.statusText || "Official");
-            const mainVal = rp.loading ? "…" : rp.error ? "—" : (baseTxt || (rp.isOpen ? "Not posted" : "Pre-season"));
-            const noteLine = (!rp.loading && !rp.error && !baseTxt && rp.note)
-              ? `<div class="resort-note">${esc(rp.note)}</div>`
-              : (subParts.length ? `<div class="resort-note">${esc(subParts.join(" · "))}</div>` : "");
-            resortHtml = `
-            <div class="resort-box${closedCls}">
-              <div class="resort-top">
-                <span><i class="dot" style="background:${dotColor}"></i>Reported Base (Official)</span>
-                <span>${esc(rightTop)}</span>
-              </div>
-              <div class="resort-mid">
-                <span class="resort-val">${esc(mainVal)}</span>
-                <span class="resort-meta">${esc(ltParts.join(" · "))}</span>
-              </div>
-              ${noteLine}
-            </div>`;
-          }
-
-          const cams = getWebcams(p);
-          const camChipHtml = cams.length
-            ? `<a class="cam-chip" href="${esc(cams[0].url)}" target="_blank" rel="noopener" title="${esc(`${cams[0].label}${cams[0].dist ? ` (${cams[0].dist})` : ""}${cams.length > 1 ? ` · +${cams.length - 1} more in details` : ""}`)}" aria-label="Open nearby webcam for ${esc(p.name)}">${CAM_ICON_SVG}<span>${cams.length > 1 ? `Cams (${cams.length})` : "Cam"} ↗</span></a>`
-            : "";
-          const al = evaluateAlertRule(p, d);
-          const alertChipHtml = al.enabled
-            ? `<span class="pill ${al.triggered ? "pill-alert" : "pill-alert-idle"}" title="${esc(`Alert: >${depthFromIn(al.rule.minSnow48In, 1)}/48h when base ≥ ${depthFromIn(al.rule.minBaseIn, 1)} (${al.statusText})`)}">${al.triggered ? "🔔 Alert Ready" : "🔔 Alert On"}</span>`
-            : "";
-
-          return `<article class="card" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Open 10-day forecast for ${esc(p.name)}">
-            <div class="card-head">
-              <div>
-                <div class="card-title">${esc(p.name)}</div>
-                <div class="card-sub">${esc(p.note || `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`)} · ${esc(elevFromM(om.elevM))}</div>
-              </div>
-              <div class="card-head-right">
-                ${badge}
-                ${alertChipHtml}
-                ${camChipHtml}
-              </div>
-            </div>
-
-            <div class="stat-grid">
-              <div class="stat-box">
-                <div class="lbl"><span class="dot" style="background:var(--snodas)"></span>SNODAS Base</div>
-                <div class="val">${esc(depthFromM(sn?.depthM))}</div>
-                <div class="sub">${sn?.sweMm != null ? `SWE ${esc(precipFromMm(sn.sweMm))} · ~1 km` : (sn?.error ? "Unavailable" : "~1 km US model")}</div>
-              </div>
-              <div class="stat-box">
-                <div class="lbl"><span class="dot" style="background:var(--gfs)"></span>Open-Meteo Base</div>
-                <div class="val">${esc(depthFromM(om.current.snowDepthM))}</div>
-                <div class="sub">24h new: ${esc(snowFromCm(om.past24Cm))}</div>
-              </div>
-            </div>
-            ${resortHtml}
-
-            <div class="spark-wrap">
-              <div class="spark-head">
-                <span>10-Day Snowfall Forecast</span>
-                <strong>${esc(snowFromCm(om.totalSnow10Cm))} total · Day 10: ${esc(depthFromM(om.endDepthM))}</strong>
-              </div>
-              ${renderSparkBars(om.days, 280, 42)}
-            </div>
-
-            <div class="card-foot">
-              <span>${curIcon} ${esc(tempFromC(om.current.tempC))} · Wind ${esc(windFromKmh(om.current.windKmh))} ${esc(compass(om.current.windDir))} (g ${esc(windFromKmh(om.current.gustKmh))})</span>
-              <span>${today?.sunrise ? `${esc(fmtTime(today.sunrise))}–${esc(fmtTime(today.sunset))}` : ""}</span>
-            </div>
-          </article>`;
-        }).join("");
-
-        tbody.innerHTML = sorted.map(p => {
-          const d = state.dataById[p.id];
-          if (!d) return `<tr><td><strong>${esc(p.name)}</strong></td><td colspan="10" class="meta-line">Loading…</td></tr>`;
-          const om = d.om;
-          const sn = d.snodas;
-          const rp = d.resort;
-          const rpBase = rp ? depthRangeFromIn(rp.baseMinIn, rp.baseMaxIn) : null;
-          const rpCell = !rp
-            ? `<span class="meta-line">—</span>`
-            : rp.loading
-              ? `<span class="meta-line">…</span>`
-              : rpBase
-                ? `<strong style="color:var(--good);">${esc(rpBase)}</strong>`
-                : `<span class="meta-line">${rp.error ? "N/A" : (rp.isOpen ? "—" : "Closed")}</span>`;
-          const peakText = om.peakDay && om.peakDay.snowfallCm > 0.1
-            ? `${fmtDayShort(om.peakDay.date)} (${snowFromCm(om.peakDay.snowfallCm)})`
-            : "—";
-          return `<tr data-id="${esc(p.id)}">
-            <td><strong>${esc(p.name)}</strong><div class="meta-line">${esc(elevFromM(om.elevM))}</div></td>
-            <td class="num"><strong>${esc(depthFromM(sn?.depthM))}</strong></td>
-            <td class="num">${esc(depthFromM(om.current.snowDepthM))}</td>
-            <td class="num">${rpCell}</td>
-            <td class="num">${esc(snowFromCm(om.past24Cm))}</td>
-            <td class="num">${esc(snowFromCm(om.snow48Cm))}</td>
-            <td class="num" style="color:var(--accent); font-weight:600;">${esc(snowFromCm(om.totalSnow10Cm))}</td>
-            <td class="num"><strong>${esc(depthFromM(om.endDepthM))}</strong></td>
-            <td class="num">${esc(peakText)}</td>
-            <td class="num">${om.rainRiskDays > 0 ? `<span class="pill pill-warn">${om.rainRiskDays}d</span>` : `<span class="meta-line">0d</span>`}</td>
-            <td style="width:150px;">${renderSparkBars(om.days, 140, 28)}</td>
-          </tr>`;
-        }).join("");
-
-        // Attach handlers
-        grid.querySelectorAll(".cam-chip").forEach(link => {
-          link.addEventListener("click", e => e.stopPropagation());
-          link.addEventListener("keydown", e => e.stopPropagation());
-        });
-        grid.querySelectorAll(".card").forEach(card => {
-          const open = () => openDetail(card.dataset.id);
-          card.addEventListener("click", open);
-          card.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
-        });
-        tbody.querySelectorAll("tr[data-id]").forEach(tr => {
-          tr.addEventListener("click", () => openDetail(tr.dataset.id));
-        });
-      }
-
-      // Detail SVG charts
-      function renderSnowAndBaseChart(om, snodas) {
-        const days = om.days;
-        if (!days.length) return "";
-        const W = 820, H = 225;
-        const pad = { top: 18, right: 50, bottom: 34, left: 46 };
-        const iw = W - pad.left - pad.right;
-        const ih = H - pad.top - pad.bottom;
-
-        const snowVals = days.map(d => snowNumFromCm(d.snowfallCm));
-        const depthVals = days.map(d => depthNumFromM(d.endDepthM));
-        const snVal = depthNumFromM(snodas?.depthM);
-
-        const maxSnow = Math.max(isImp() ? 4 : 10, ...snowVals) * 1.15;
-        const maxDepth = Math.max(isImp() ? 6 : 15, ...depthVals.filter(v => v != null), snVal ?? 0) * 1.18;
-
-        const slotW = iw / days.length;
-        const barW = Math.max(12, slotW * 0.56);
-
-        // Horizontal grid lines (4 ticks)
-        let gridSvg = "";
-        for (let t = 0; t <= 4; t++) {
-          const frac = t / 4;
-          const y = pad.top + ih - frac * ih;
-          const sLbl = (maxSnow * frac).toFixed(maxSnow < 6 ? 1 : 0);
-          const dLbl = (maxDepth * frac).toFixed(maxDepth < 8 ? 1 : 0);
-          gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="#1e2e3b" stroke-width="1"/>
-            <text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#7ec8f2">${sLbl}</text>
-            <text x="${W - pad.right + 8}" y="${(y + 4).toFixed(1)}" text-anchor="start" font-size="10.5" fill="#4de0b2">${dLbl}</text>`;
-        }
-
-        // Daily snow bars
-        const bars = days.map((d, i) => {
-          const v = snowVals[i];
-          const bh = Math.max(0, (v / maxSnow) * ih);
-          const x = pad.left + i * slotW + (slotW - barW) / 2;
-          const y = pad.top + ih - bh;
-          const fill = d.rainRisk ? "#f5a623" : "#7ec8f2";
-          const valLabel = v >= (isImp() ? 0.1 : 0.25)
-            ? `<text x="${(x + barW / 2).toFixed(1)}" y="${Math.max(pad.top + 10, y - 5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="600" fill="${fill}">${v.toFixed(1)}</text>`
-            : "";
-          return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${fill}" fill-opacity="0.88"><title>${esc(fmtDayShort(d.date))}: ${esc(snowFromCm(d.snowfallCm))} snow · End base ${esc(depthFromM(d.endDepthM))}${d.rainRisk ? " · Rain risk" : ""}</title></rect>
-            ${valLabel}
-            <text x="${(x + barW / 2).toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="10.5" fill="#98aec0">${esc(fmtDayShort(d.date))}</text>`;
-        }).join("");
-
-        // Base depth line
-        const pts = days.map((d, i) => {
-          const dv = depthVals[i];
-          if (dv == null) return null;
-          const x = pad.left + i * slotW + slotW / 2;
-          const y = pad.top + ih - (dv / maxDepth) * ih;
-          return { x, y, dv, date: d.date };
-        }).filter(Boolean);
-
-        const linePath = pts.map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
-        const dots = pts.map(pt => `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.6" fill="#0c141b" stroke="#4de0b2" stroke-width="2"><title>${esc(fmtDayShort(pt.date))} end base: ${pt.dv.toFixed(1)} ${depthUnit()}</title></circle>`).join("");
-
-        // SNODAS baseline dashed line
-        let snLine = "";
-        if (snVal != null) {
-          const sy = pad.top + ih - (snVal / maxDepth) * ih;
-          snLine = `<line x1="${pad.left}" y1="${sy.toFixed(1)}" x2="${W - pad.right}" y2="${sy.toFixed(1)}" stroke="#4de0b2" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.7"/>
-            <text x="${pad.left + 4}" y="${Math.max(pad.top + 11, sy - 4).toFixed(1)}" font-size="9.5" fill="#4de0b2">SNODAS today: ${snVal.toFixed(1)} ${depthUnit()}</text>`;
-        }
-
-        return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="10-day snowfall and projected base chart">
-          ${gridSvg}
-          ${snLine}
-          ${bars}
-          <path d="${linePath}" fill="none" stroke="#4de0b2" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
-          ${dots}
-          <text x="${pad.left - 8}" y="${pad.top - 5}" text-anchor="end" font-size="9.5" fill="#7ec8f2">snow (${depthUnit()})</text>
-          <text x="${W - pad.right + 8}" y="${pad.top - 5}" text-anchor="start" font-size="9.5" fill="#4de0b2">base (${depthUnit()})</text>
-        </svg>`;
-      }
-
-      function renderFreezeChart(om) {
-        const days = om.days;
-        if (!days.length || om.elevM == null) return `<div class="meta-line">Elevation data unavailable for freezing-level chart.</div>`;
-        const W = 820, H = 140;
-        const pad = { top: 16, right: 20, bottom: 26, left: 54 };
-        const iw = W - pad.left - pad.right;
-        const ih = H - pad.top - pad.bottom;
-
-        const elev = elevNumFromM(om.elevM);
-        const avgs = days.map(d => elevNumFromM(d.avgFreezeM));
-        const allVals = [elev, ...avgs.filter(v => v != null)];
-        const minV = Math.max(0, Math.min(...allVals) - (isImp() ? 500 : 150));
-        const maxV = Math.max(...allVals) + (isImp() ? 700 : 200);
-        const range = Math.max(100, maxV - minV);
-        const yOf = v => pad.top + ih - ((v - minV) / range) * ih;
-        const slotW = iw / days.length;
-
-        const ey = yOf(elev);
-        const pts = days.map((d, i) => avgs[i] == null ? null : ({ x: pad.left + i * slotW + slotW / 2, y: yOf(avgs[i]), v: avgs[i], date: d.date })).filter(Boolean);
-        const path = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
-        const dots = pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.4" fill="${p.v > elev ? "#f5a623" : "#7ec8f2"}"><title>${esc(fmtDayShort(p.date))}: avg freeze ${Math.round(p.v).toLocaleString()} ${elevUnit()}</title></circle>`).join("");
-        const xLbls = days.map((d, i) => `<text x="${(pad.left + i * slotW + slotW / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#98aec0">${esc(fmtDayShort(d.date))}</text>`).join("");
-
-        return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="10-day freezing level vs spot elevation">
-          <line x1="${pad.left}" y1="${pad.top}" x2="${W - pad.right}" y2="${pad.top}" stroke="#1e2e3b"/>
-          <line x1="${pad.left}" y1="${pad.top + ih}" x2="${W - pad.right}" y2="${pad.top + ih}" stroke="#1e2e3b"/>
-          <text x="${pad.left - 8}" y="${pad.top + 4}" text-anchor="end" font-size="10" fill="#6f8699">${Math.round(maxV).toLocaleString()}</text>
-          <text x="${pad.left - 8}" y="${pad.top + ih + 4}" text-anchor="end" font-size="10" fill="#6f8699">${Math.round(minV).toLocaleString()}</text>
-          <line x1="${pad.left}" y1="${ey.toFixed(1)}" x2="${W - pad.right}" y2="${ey.toFixed(1)}" stroke="#56c596" stroke-width="1.4" stroke-dasharray="5 4"/>
-          <text x="${W - pad.right - 4}" y="${Math.max(pad.top + 10, ey - 4).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#56c596">Spot elev: ${Math.round(elev).toLocaleString()} ${elevUnit()}</text>
-          <path d="${path}" fill="none" stroke="#b9a4ff" stroke-width="2.2" stroke-linejoin="round"/>
-          ${dots}
-          ${xLbls}
-        </svg>`;
-      }
-
-      // Open Detail Modal
-      async function openDetail(id, preserveScroll = false) {
-        const place = state.places.find(p => p.id === id);
-        const d = state.dataById[id];
-        if (!place || !d) return;
-
-        state.openDetailId = id;
-        const om = d.om;
-        const sn = d.snodas;
-        const rp = d.resort;
-        const backdrop = document.getElementById("detailBackdrop");
-        const body = document.getElementById("detailBody");
-
-        document.getElementById("detailTitle").textContent = place.name;
-        document.getElementById("detailSubtitle").textContent = `${place.note ? place.note + " · " : ""}${place.lat.toFixed(4)}, ${place.lon.toFixed(4)} · ${elevFromM(om.elevM)} · Model: ${MODEL_META[d.model].label}`;
-
-        const daysRows = om.days.map(day => {
-          const [wText, wIcon] = wmoInfo(day.code);
-          const flText = day.avgFreezeM != null ? elevFromM(day.avgFreezeM) : "—";
-          const flWarn = om.elevM != null && day.avgFreezeM != null && day.avgFreezeM > om.elevM + 100;
-          return `<tr>
-            <td><strong>${esc(fmtDayShort(day.date))}</strong></td>
-            <td>${wIcon} ${esc(wText)}</td>
-            <td class="num" style="color:${day.rainRisk ? "var(--warn)" : day.snowfallCm > 0.25 ? "var(--accent)" : "var(--muted)"}; font-weight:600;">${esc(snowFromCm(day.snowfallCm))}</td>
-            <td class="num">${esc(depthFromM(day.endDepthM))}</td>
-            <td class="num">${esc(precipFromMm(day.precipMm))}${day.precipProb != null ? ` <span class="meta-line">${day.precipProb}%</span>` : ""}</td>
-            <td class="num">${esc(tempFromC(day.tMinC))} / ${esc(tempFromC(day.tMaxC))}</td>
-            <td class="num">${esc(windFromKmh(day.windMaxKmh))} <span class="meta-line">g ${esc(windFromKmh(day.gustMaxKmh))}</span></td>
-            <td class="num" style="color:${flWarn ? "var(--warn)" : "var(--good)"};">${esc(flText)}</td>
-            <td>${day.rainRisk ? `<span class="pill pill-warn">Rain risk</span>` : `<span class="meta-line">OK</span>`}</td>
-          </tr>`;
-        }).join("");
-
-        const spotWxUrl = `https://spotwx.com/products/grib_index.php?model=hrrr&lat=${place.lat.toFixed(4)}&lon=${place.lon.toFixed(4)}&tz=America/New_York`;
-        const gmapsUrl = `https://www.google.com/maps?q=${place.lat.toFixed(5)},${place.lon.toFixed(5)}`;
-        const nohrscUrl = `https://www.nohrsc.noaa.gov/interactive/html/map.html?var=ssm_depth&point=${place.lat.toFixed(4)},${place.lon.toFixed(4)}`;
-
-        let resortDetailHtml = "";
-        let resortLinkHtml = "";
-        if (rp) {
-          const baseTxt = depthRangeFromIn(rp.baseMinIn, rp.baseMaxIn) || (rp.isOpen ? "Not posted" : "Pre-season");
-          const liftsTxt = rp.liftsOpen != null && rp.liftsTotal != null ? `${rp.liftsOpen} / ${rp.liftsTotal}` : "—";
-          const trailsTxt = rp.trailsOpen != null && rp.trailsTotal != null ? `${rp.trailsOpen} / ${rp.trailsTotal}` : "—";
-          const snowTxt = rp.past24In != null ? depthFromIn(rp.past24In, 0) : (rp.seasonIn != null ? depthFromIn(rp.seasonIn, 0) : "—");
-          const snowLbl = rp.past24In != null ? "Past 24h" : "Season Total";
-          const closedCls = rp.isOpen ? "" : " is-closed";
-          const badgeCls = rp.isOpen ? "pill-fresh" : "pill-muted";
-          resortDetailHtml = `
-            <div class="resort-panel${closedCls}">
-              <div class="chart-title" style="margin-bottom:0;">
-                <h3>Official Resort Snow Report</h3>
-                <span class="pill ${badgeCls}">${esc(rp.loading ? "Loading…" : rp.error ? "Unavailable" : (rp.statusText || "Official"))}</span>
-              </div>
-              <div class="resort-panel-stats">
-                <div class="resort-panel-stat"><div class="lbl">Reported Base</div><div class="val">${esc(rp.loading ? "…" : rp.error ? "—" : baseTxt)}</div></div>
-                <div class="resort-panel-stat"><div class="lbl">Lifts Open</div><div class="val">${esc(liftsTxt)}</div></div>
-                <div class="resort-panel-stat"><div class="lbl">Trails Open</div><div class="val">${esc(trailsTxt)}</div></div>
-                <div class="resort-panel-stat"><div class="lbl">${esc(snowLbl)}</div><div class="val">${esc(snowTxt)}</div></div>
-              </div>
-              ${rp.note ? `<div class="meta-line" style="color:var(--text);">${esc(rp.note)}</div>` : ""}
-              ${(rp.updated || rp.seasonIn != null) ? `<div class="meta-line">${esc([rp.seasonIn != null && rp.past24In != null ? `Season total: ${depthFromIn(rp.seasonIn, 0)}` : "", rp.updated ? `Last updated: ${rp.updated}` : ""].filter(Boolean).join(" · "))}</div>` : ""}
-            </div>`;
-          if (rp.sourceUrl) {
-            resortLinkHtml = `<a class="btn btn-sm" href="${esc(rp.sourceUrl)}" target="_blank" rel="noopener">Official Snow Report ↗</a>`;
-          }
-        }
-
-        const cams = getWebcams(place);
-        const camPanelHtml = cams.length
-          ? `<div class="cam-panel">
-              <div class="cam-panel-head">${CAM_ICON_SVG}<span>Nearby Webcams</span></div>
-              <div class="cam-list">
-                ${cams.map(c => `<a class="cam-btn" href="${esc(c.url)}" target="_blank" rel="noopener"><span>${esc(c.label)}</span>${c.dist ? `<span class="cam-dist">${esc(c.dist)}</span>` : ""}<span>↗</span></a>`).join("")}
-              </div>
-            </div>`
-          : "";
-        const al = evaluateAlertRule(place, d);
-        const alertDetailHtml = `
-          <div class="alert-status-card" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
-            <div>
-              <div class="kpi-label">Snow Alert</div>
-              <div class="meta-line" style="color:var(--text); margin-top:2px;">
-                ${al.enabled
-                  ? `Notify when <strong>48h &gt; ${esc(depthFromIn(al.rule.minSnow48In, 1))}</strong> and <strong>base &ge; ${esc(depthFromIn(al.rule.minBaseIn, 1))}</strong> (${esc(BASE_SOURCE_LABELS[al.rule.baseSource])}) · Currently ${esc(depthFromIn(al.baseIn, 1))} base / ${esc(depthFromIn(al.snow48In, 1))} 48h`
-                  : "Opt-in alert is currently off for this site."}
-              </div>
-            </div>
-            <div class="controls">
-              <span class="pill ${al.triggered ? "pill-alert" : al.enabled ? "pill-alert-idle" : "pill-muted"}">${esc(al.statusText)}</span>
-              <button type="button" class="btn btn-sm" id="detailAlertEditBtn">${al.enabled ? "Edit Alert" : "Enable Alert"}</button>
-            </div>
-          </div>`;
-
-        const scrollY = preserveScroll ? backdrop.scrollTop : 0;
-        body.innerHTML = `
-          ${resortDetailHtml}
-          ${alertDetailHtml}
-          <div class="model-grid" id="modelCompareGrid">
-            <div class="model-chip">
-              <div class="mname"><span class="dot" style="background:var(--snodas)"></span>SNODAS (~1 km)</div>
-              <div class="mval">${esc(depthFromM(sn?.depthM))}</div>
-              <div class="msub">${sn?.sweMm != null ? `SWE ${esc(precipFromMm(sn.sweMm))}` : (sn?.error ? "Blocked / N/A" : "US daily model")}</div>
-            </div>
-            <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--gfs)"></span>GFS</div><div class="mval">…</div><div class="msub">Loading…</div></div>
-            <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--ecmwf)"></span>ECMWF IFS</div><div class="mval">…</div><div class="msub">Loading…</div></div>
-            <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--icon)"></span>ICON</div><div class="mval">…</div><div class="msub">Loading…</div></div>
-            <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--gem)"></span>GEM</div><div class="mval">…</div><div class="msub">Loading…</div></div>
-          </div>
-
-          <div class="chart-panel">
-            <div class="chart-title">
-              <h3>10-Day Snowfall &amp; Projected Base (${esc(MODEL_META[d.model].label)})</h3>
-              <div class="legend-inline">
-                <span><i class="dot" style="background:#7ec8f2"></i>Daily snow</span>
-                <span><i class="dot" style="background:#f5a623"></i>Rain-risk day</span>
-                <span><i class="dot" style="background:#4de0b2"></i>End-of-day base</span>
-              </div>
-            </div>
-            ${renderSnowAndBaseChart(om, sn)}
-          </div>
-
-          <div class="chart-panel">
-            <div class="chart-title">
-              <h3>Freezing Level vs. Spot Elevation</h3>
-              <div class="legend-inline">
-                <span><i class="dot" style="background:#7ec8f2"></i>At/below freezing (snow)</span>
-                <span><i class="dot" style="background:#f5a623"></i>Above spot elevation (rain/melt)</span>
-              </div>
-            </div>
-            ${renderFreezeChart(om)}
-          </div>
-
-          <div class="day-table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Day</th>
-                  <th>Sky</th>
-                  <th class="num">Snow</th>
-                  <th class="num">End Base</th>
-                  <th class="num">Precip</th>
-                  <th class="num">Low / High</th>
-                  <th class="num">Wind</th>
-                  <th class="num">Freeze Lvl</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-              <tbody>${daysRows}</tbody>
-            </table>
-          </div>
-
-          ${camPanelHtml}
-
-          <div class="links-row">
-            ${resortLinkHtml}
-            <a class="btn btn-sm" href="${spotWxUrl}" target="_blank" rel="noopener">Open in SpotWx ↗</a>
-            <a class="btn btn-sm" href="${nohrscUrl}" target="_blank" rel="noopener">NOAA NOHRSC Map ↗</a>
-            <a class="btn btn-sm" href="${gmapsUrl}" target="_blank" rel="noopener">Google Maps ↗</a>
-            <a class="btn btn-sm" href="https://511ny.org/" target="_blank" rel="noopener">511NY Traffic Cams ↗</a>
-            <a class="btn btn-sm" href="https://snow.huntgrid.net/today" target="_blank" rel="noopener">HuntGrid Today ↗</a>
-          </div>
-        `;
-
-        backdrop.classList.add("open");
-        backdrop.scrollTop = scrollY;
-        const editAlertBtn = document.getElementById("detailAlertEditBtn");
-        if (editAlertBtn) editAlertBtn.addEventListener("click", () => openPlaceModal(place));
-
-        // Async fill multi-model spread
-        try {
-          const models = await fetchModelComparison(place);
-          if (state.openDetailId !== id) return;
-          const mGrid = document.getElementById("modelCompareGrid");
-          if (!mGrid) return;
-          mGrid.innerHTML = `
-            <div class="model-chip">
-              <div class="mname"><span class="dot" style="background:var(--snodas)"></span>SNODAS (~1 km)</div>
-              <div class="mval">${esc(depthFromM(sn?.depthM))}</div>
-              <div class="msub">${sn?.sweMm != null ? `SWE ${esc(precipFromMm(sn.sweMm))}` : (sn?.error ? "Blocked / N/A" : "US daily base")}</div>
-            </div>
-            ${models.map(m => `
-              <div class="model-chip">
-                <div class="mname"><span class="dot" style="background:${m.color}"></span>${esc(m.label)}</div>
-                <div class="mval">${esc(depthFromM(m.currentDepthM))}</div>
-                <div class="msub">10d snow: ${esc(snowFromCm(m.totalSnowCm))}</div>
-              </div>
-            `).join("")}
-          `;
-        } catch (err) {
-          console.warn("Model compare failed:", err);
-        }
-      }
-
-      function closeDetail() {
-        state.openDetailId = null;
-        document.getElementById("detailBackdrop").classList.remove("open");
-      }
-
-      // Place add/edit modal
-      function syncAlertFieldLabels() {
-        const u = depthUnit();
-        document.getElementById("placeAlertSnow48Lbl").textContent = `Next 48h snow > (${u})`;
-        document.getElementById("placeAlertMinBaseLbl").textContent = `Current base ≥ (${u})`;
-      }
-
-      function syncAlertFieldsVisibility() {
-        const on = document.getElementById("placeAlertEnabled").checked;
-        document.getElementById("placeAlertFields").classList.toggle("hidden", !on);
-      }
-
-      function openPlaceModal(existing = null, prefillCoords = null) {
-        const isEdit = Boolean(existing);
-        const rule = normalizeAlertRule(existing?.alert);
-        document.getElementById("placeModalTitle").textContent = isEdit ? "Edit Place" : "Add Place";
-        document.getElementById("placeId").value = isEdit ? existing.id : "";
-        document.getElementById("placeName").value = isEdit ? existing.name : "";
-        document.getElementById("placeNote").value = isEdit ? (existing.note || "") : "";
-        document.getElementById("placeLat").value = isEdit ? existing.lat.toFixed(4) : (prefillCoords ? prefillCoords.lat.toFixed(4) : "");
-        document.getElementById("placeLon").value = isEdit ? existing.lon.toFixed(4) : (prefillCoords ? prefillCoords.lon.toFixed(4) : "");
-        document.getElementById("placeWebcam").setCustomValidity("");
-        document.getElementById("placeWebcam").value = isEdit ? (existing.webcamUrl || "") : "";
-        document.getElementById("placeAlertEnabled").checked = rule.enabled;
-        syncAlertFieldLabels();
-        document.getElementById("placeAlertSnow48").value = isImp() ? rule.minSnow48In : Number((rule.minSnow48In * 2.54).toFixed(1));
-        document.getElementById("placeAlertMinBase").value = isImp() ? rule.minBaseIn : Number((rule.minBaseIn * 2.54).toFixed(1));
-        document.getElementById("placeAlertBaseSrc").value = rule.baseSource;
-        document.getElementById("placeAlertCooldown").value = String(rule.cooldownHours);
-        syncAlertFieldsVisibility();
-        document.getElementById("deletePlaceBtn").classList.toggle("hidden", !isEdit);
-        document.getElementById("placeBackdrop").classList.add("open");
-        document.getElementById("placeName").focus();
-      }
-
-      function closePlaceModal() {
-        document.getElementById("placeBackdrop").classList.remove("open");
-      }
-
-      // Alerts modal
-      function updateAlertsBadge() {
-        const badge = document.getElementById("alertsCount");
-        if (!badge) return;
-        const evals = state.places.map(p => evaluateAlertRule(p, state.dataById[p.id]));
-        const enabledCount = evals.filter(e => e.enabled).length;
-        const triggeredCount = evals.filter(e => e.triggered).length;
-        badge.classList.toggle("hidden", enabledCount === 0);
-        badge.classList.toggle("is-triggered", triggeredCount > 0);
-        badge.textContent = triggeredCount > 0 ? `${triggeredCount}!` : String(enabledCount);
-      }
-
-      async function refreshAlertStatus() {
-        if (!nativeBridge || typeof nativeBridge.getAlertStatus !== "function") return;
-        try {
-          state.alertStatus = await nativeBridge.getAlertStatus();
-        } catch (err) {
-          console.warn("getAlertStatus failed:", err);
-        }
-      }
-
-      function renderAlertsModal() {
-        const body = document.getElementById("alertsBody");
-        const isNative = Boolean(nativeBridge);
-        const st = state.alertStatus;
-        const permText = !isNative
-          ? "Web mode (saves with pins)"
-          : st?.notificationPermission === "granted"
-            ? "Granted"
-            : st?.notificationPermission === "denied"
-              ? "Blocked — enable in Android Settings"
-              : "Not requested yet";
-        const lastRunText = st?.lastCheckTs
-          ? new Date(st.lastCheckTs).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
-          : "Never yet";
-
-        const optedIn = state.places.filter(p => normalizeAlertRule(p.alert).enabled);
-        const optedOut = state.places.filter(p => !normalizeAlertRule(p.alert).enabled);
-
-        const statusControls = isNative
-          ? `<div class="controls">
-              ${st?.notificationPermission !== "granted" ? `<button type="button" class="btn btn-primary btn-sm" id="grantNotifBtn">Enable Notifications</button>` : ""}
-              <button type="button" class="btn btn-sm" id="checkAlertsNowBtn">Check Alerts Now</button>
-              <button type="button" class="btn btn-sm" id="testAlertBtn">Send Test Alert</button>
-            </div>`
-          : `<div class="meta-line">Background Android notifications run automatically every 3 hours in the SnowBase Android app. Rules configured here are preserved in <strong>Export / Import Pins</strong>.</div>`;
-
-        const optedInRows = optedIn.length
-          ? optedIn.map(p => {
-              const al = evaluateAlertRule(p, state.dataById[p.id]);
-              return `<div class="alert-row${al.triggered ? " is-triggered" : ""}">
-                <div>
-                  <div class="alert-row-title">${esc(p.name)} <span class="pill ${al.triggered ? "pill-alert" : "pill-alert-idle"}">${esc(al.statusText)}</span></div>
-                  <div class="meta-line">Rule: 48h &gt; ${esc(depthFromIn(al.rule.minSnow48In, 1))} &amp; base &ge; ${esc(depthFromIn(al.rule.minBaseIn, 1))} (${esc(BASE_SOURCE_LABELS[al.rule.baseSource])}) · Cooldown ${al.rule.cooldownHours}h</div>
-                  <div class="meta-line">Now: Base ${esc(depthFromIn(al.baseIn, 1))} (${esc(al.baseSourceLabel)}) · 48h ${esc(depthFromIn(al.snow48In, 1))}${al.rainRisk48 ? " · ⚠ Rain risk" : ""}</div>
-                </div>
-                <button type="button" class="btn btn-sm" data-edit-alert="${esc(p.id)}">Edit</button>
-              </div>`;
-            }).join("")
-          : `<div class="meta-line" style="padding:8px 0;">No sites have alerts enabled yet. Tap <strong>Enable</strong> on any site below (or edit any pin).</div>`;
-
-        const quickAddRows = optedOut.map(p => `<button type="button" class="btn btn-sm" data-enable-alert="${esc(p.id)}">+ ${esc(p.name)}</button>`).join("");
-
-        const historyRows = (st?.history && st.history.length)
-          ? `<div class="alert-list">${st.history.slice(0, 6).map(h => `
-              <div class="alert-row">
-                <div>
-                  <div class="alert-row-title">${esc(h.title || h.placeName || "Alert")}</div>
-                  <div class="meta-line">${esc(h.body || "")}</div>
-                </div>
-                <div class="meta-line">${h.ts ? esc(new Date(h.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : ""}</div>
-              </div>`).join("")}</div>`
-          : "";
-
-        body.innerHTML = `
-          <div class="alert-status-card">
-            <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px;">
-              <div>
-                <div class="kpi-label">Background Checker</div>
-                <div class="meta-line" style="color:var(--text); margin-top:2px;">Notifications: <strong>${esc(permText)}</strong> · Last check: <strong>${esc(lastRunText)}</strong></div>
-                ${st?.lastCheckSummary ? `<div class="meta-line" style="margin-top:2px;">${esc(st.lastCheckSummary)}</div>` : ""}
-              </div>
-              <span class="pill ${isNative ? "pill-fresh" : "pill-muted"}">${isNative ? "Android Native" : "Web Browser"}</span>
-            </div>
-            ${statusControls}
-          </div>
-
-          <div>
-            <h3 style="font-size:1.15rem; margin-bottom:8px;">Opted-In Sites (${optedIn.length})</h3>
-            <div class="alert-list">${optedInRows}</div>
-          </div>
-
-          ${optedOut.length ? `
-          <div>
-            <h3 style="font-size:1.15rem; margin-bottom:8px;">Quick Enable (6" / 6" default)</h3>
-            <div class="links-row">${quickAddRows}</div>
-          </div>` : ""}
-
-          ${historyRows ? `<div><h3 style="font-size:1.15rem; margin-bottom:8px;">Recent Alerts</h3>${historyRows}</div>` : ""}
-        `;
-
-        body.querySelectorAll("[data-edit-alert]").forEach(btn => {
-          btn.addEventListener("click", () => {
-            const p = state.places.find(x => x.id === btn.dataset.editAlert);
-            if (p) { closeAlertsModal(); openPlaceModal(p); }
-          });
-        });
-        body.querySelectorAll("[data-enable-alert]").forEach(btn => {
-          btn.addEventListener("click", () => {
-            const p = state.places.find(x => x.id === btn.dataset.enableAlert);
-            if (!p) return;
-            p.alert = { ...DEFAULT_ALERT_RULE, enabled: true };
-            savePlaces();
-            renderAll();
-            renderAlertsModal();
-          });
-        });
-
-        const grantBtn = document.getElementById("grantNotifBtn");
-        if (grantBtn && nativeBridge) {
-          grantBtn.addEventListener("click", async () => {
-            await nativeBridge.requestNotificationPermission().catch(() => {});
-            await refreshAlertStatus();
-            renderAlertsModal();
-          });
-        }
-        const checkBtn = document.getElementById("checkAlertsNowBtn");
-        if (checkBtn && nativeBridge) {
-          checkBtn.addEventListener("click", async () => {
-            checkBtn.disabled = true;
-            checkBtn.textContent = "Checking…";
-            try {
-              await nativeBridge.checkAlertsNow({ ignoreCooldown: false });
-              await refreshAlertStatus();
-            } catch (err) {
-              setNotice(`Alert check failed: ${err.message || err}`);
-            } finally {
-              renderAlertsModal();
-            }
-          });
-        }
-        const testBtn = document.getElementById("testAlertBtn");
-        if (testBtn && nativeBridge) {
-          testBtn.addEventListener("click", async () => {
-            try {
-              await nativeBridge.requestNotificationPermission().catch(() => {});
-              await nativeBridge.sendTestAlert();
-              await refreshAlertStatus();
-            } catch (err) {
-              setNotice(`Could not send test alert: ${err.message || err}`);
-            } finally {
-              renderAlertsModal();
-            }
-          });
-        }
-      }
-
-      async function openAlertsModal() {
-        await refreshAlertStatus();
-        renderAlertsModal();
-        document.getElementById("alertsBackdrop").classList.add("open");
-      }
-
-      function closeAlertsModal() {
-        document.getElementById("alertsBackdrop").classList.remove("open");
-      }
-
-      // Map
-      function initMap() {
-        if (!window.L) return;
-        const map = L.map("map", { scrollWheelZoom: false }).setView([42.68, -77.55], 7);
-        state.map = map;
-
-        const makeDarkFallback = () => L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
-          attribution: 'Tiles courtesy of the <a href="https://usgs.gov/" target="_blank" rel="noopener">U.S. Geological Survey</a>',
-          className: "dark-raster-tiles",
-          maxZoom: 16
-        });
-
-        const hasWebGL = () => {
-          try {
-            const c = document.createElement("canvas");
-            return !!(window.WebGLRenderingContext && (c.getContext("webgl") || c.getContext("experimental-webgl")));
-          } catch {
-            return false;
-          }
-        };
-
-        const addDarkBase = () => {
-          if (typeof L.maplibreGL === "function" && hasWebGL()) {
-            try {
-              const gl = L.maplibreGL({
-                style: "https://tiles.openfreemap.org/styles/dark",
-                interactive: false,
-                pane: "tilePane",
-                attribution: '<a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">&copy; OpenStreetMap contributors</a>'
-              });
-              gl.addTo(map);
-              return gl;
-            } catch (err) {
-              console.warn("MapLibre dark layer unavailable, falling back to USGS Topo (dark filter):", err);
-            }
-          }
-          const fb = makeDarkFallback();
-          fb.addTo(map);
-          return fb;
-        };
-
-        state.addDarkBase = addDarkBase;
-        state.baseLayers.dark = addDarkBase();
-
-        state.baseLayers.topo = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
-          attribution: 'Tiles courtesy of the <a href="https://usgs.gov/" target="_blank" rel="noopener">U.S. Geological Survey</a>',
-          maxZoom: 16
-        });
-
-        state.markersLayer = L.layerGroup().addTo(map);
-
-        let overlayTimer = null;
-        const updateSnodasOverlay = () => {
-          const enabled = document.getElementById("toggleSnodas").checked;
-          if (state.snodasOverlay) {
-            map.removeLayer(state.snodasOverlay);
-            state.snodasOverlay = null;
-          }
-          if (!enabled) return;
-          const b = map.getBounds();
-          const size = map.getSize();
-          const w = Math.min(1200, Math.max(256, Math.round(size.x)));
-          const h = Math.min(1200, Math.max(256, Math.round(size.y)));
-          const bbox = `${b.getWest().toFixed(4)},${b.getSouth().toFixed(4)},${b.getEast().toFixed(4)},${b.getNorth().toFixed(4)}`;
-          const url = `${NOAA_BASE}/export?bbox=${bbox}&bboxSR=4326&imageSR=3857&size=${w},${h}&format=png32&transparent=true&layers=show:0&f=image`;
-          state.snodasOverlay = L.imageOverlay(url, b, { opacity: 0.52, interactive: false }).addTo(map);
-        };
-
-        map.on("moveend", () => {
-          clearTimeout(overlayTimer);
-          overlayTimer = setTimeout(updateSnodasOverlay, 220);
-        });
-        document.getElementById("toggleSnodas").addEventListener("change", updateSnodasOverlay);
-        updateSnodasOverlay();
-
-        // Click anywhere to probe depth + 10-day snow
-        map.on("click", async (e) => {
-          const { lat, lng } = e.latlng;
-          if (state.probeMarker) map.removeLayer(state.probeMarker);
-          state.probeMarker = L.circleMarker([lat, lng], {
-            radius: 7, color: "#fff", weight: 2, fillColor: "#f5a623", fillOpacity: 0.9
-          }).addTo(map);
-
-          const popup = L.popup({ closeButton: true })
-            .setLatLng([lat, lng])
-            .setContent(`<div style="min-width:190px;"><strong>${lat.toFixed(4)}, ${lng.toFixed(4)}</strong><div class="meta-line" style="margin-top:4px;">Fetching depth &amp; 10-day snow…</div></div>`)
-            .openOn(map);
-
-          try {
-            const [omArr, sn] = await Promise.all([
-              fetchOpenMeteoBatch([{ lat, lon: lng }], state.prefs.model),
-              fetchSnodasPoint(lat, lng).catch(() => ({ depthM: null, sweMm: null }))
-            ]);
-            const om = processOpenMeteo(omArr[0]);
-            const wrap = document.createElement("div");
-            wrap.style.minWidth = "205px";
-            wrap.innerHTML = `
-              <div style="font-weight:700; font-size:13px;">${lat.toFixed(4)}, ${lng.toFixed(4)}</div>
-              <div class="meta-line" style="margin-bottom:6px;">Elev: ${esc(elevFromM(om.elevM))}</div>
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px; font-size:12px;">
-                <div><span class="meta-line">SNODAS Base</span><br><strong>${esc(depthFromM(sn?.depthM))}</strong></div>
-                <div><span class="meta-line">OM Base</span><br><strong>${esc(depthFromM(om.current.snowDepthM))}</strong></div>
-                <div><span class="meta-line">10-Day Snow</span><br><strong style="color:#7ec8f2">${esc(snowFromCm(om.totalSnow10Cm))}</strong></div>
-                <div><span class="meta-line">Day-10 Base</span><br><strong>${esc(depthFromM(om.endDepthM))}</strong></div>
-              </div>
-              <button type="button" class="btn btn-primary btn-sm" style="width:100%; justify-content:center;" data-save-pin="1">+ Save This Spot</button>
-            `;
-            wrap.querySelector("[data-save-pin]").addEventListener("click", () => {
-              map.closePopup();
-              openPlaceModal(null, { lat, lon: lng });
-            });
-            popup.setContent(wrap);
-          } catch (err) {
-            popup.setContent(`<div class="meta-line">Could not load data: ${esc(err.message)}</div>`);
-          }
-        });
-
-        renderMapMarkers();
-      }
-
-      function renderMapMarkers() {
-        if (!state.map || !state.markersLayer) return;
-        state.markersLayer.clearLayers();
-        const bounds = [];
-
-        state.places.forEach(p => {
-          const d = state.dataById[p.id];
-          const primaryDepth = d?.snodas?.depthM != null ? d.snodas.depthM : d?.om?.current?.snowDepthM;
-          const color = primaryDepth == null ? "#98aec0" : primaryDepth >= 0.30 ? "#4de0b2" : primaryDepth >= 0.10 ? "#7ec8f2" : primaryDepth >= 0.02 ? "#a5c8df" : "#5e7487";
-          const marker = L.circleMarker([p.lat, p.lon], {
-            radius: 8, color: "#0c141b", weight: 2, fillColor: color, fillOpacity: 0.95
-          }).addTo(state.markersLayer);
-
-          const labelTxt = d ? `${p.name} · ${depthFromM(primaryDepth, 1)}` : p.name;
-          marker.bindTooltip(labelTxt, { permanent: true, direction: "top", offset: [0, -8], className: "pin-label" });
-          marker.on("click", () => openDetail(p.id));
-          bounds.push([p.lat, p.lon]);
-        });
-
-        if (bounds.length && !state.hasFitBounds) {
-          state.map.fitBounds(bounds, { padding: [36, 36], maxZoom: 9 });
-          state.hasFitBounds = true;
-        }
-      }
-
-      function renderAll() {
-        document.getElementById("unitImp").classList.toggle("active", isImp());
-        document.getElementById("unitMet").classList.toggle("active", !isImp());
-        document.getElementById("viewCards").classList.toggle("active", state.prefs.view === "cards");
-        document.getElementById("viewTable").classList.toggle("active", state.prefs.view === "table");
-        document.getElementById("modelSelect").value = state.prefs.model;
-        document.getElementById("sortSelect").value = state.prefs.sort;
-        document.getElementById("rampMax").textContent = isImp() ? "40+ in" : "100+ cm";
-
-        if (state.lastUpdated) {
-          document.getElementById("updatedMeta").textContent =
-            `Updated ${state.lastUpdated.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ${state.places.length} saved spots · Model: ${MODEL_META[state.prefs.model].label}`;
-        }
-
-        renderKpis();
-        renderPlaces();
-        renderMapMarkers();
-        updateAlertsBadge();
-      }
-
-      // Wire events
-      document.getElementById("unitImp").addEventListener("click", () => {
-        state.prefs.unit = "imp"; savePrefs(); renderAll();
-        if (state.openDetailId) openDetail(state.openDetailId, true);
-      });
-      document.getElementById("unitMet").addEventListener("click", () => {
-        state.prefs.unit = "met"; savePrefs(); renderAll();
-        if (state.openDetailId) openDetail(state.openDetailId, true);
-      });
-      document.getElementById("viewCards").addEventListener("click", () => { state.prefs.view = "cards"; savePrefs(); renderAll(); });
-      document.getElementById("viewTable").addEventListener("click", () => { state.prefs.view = "table"; savePrefs(); renderAll(); });
-      document.getElementById("sortSelect").addEventListener("change", (e) => { state.prefs.sort = e.target.value; savePrefs(); renderPlaces(); });
-      document.getElementById("modelSelect").addEventListener("change", (e) => { state.prefs.model = e.target.value; savePrefs(); refreshAll({ skipSnodas: true }); });
-      document.getElementById("alertsBtn").addEventListener("click", openAlertsModal);
-      document.getElementById("closeAlertsBtn").addEventListener("click", closeAlertsModal);
-      document.getElementById("alertsBackdrop").addEventListener("click", (e) => { if (e.target.id === "alertsBackdrop") closeAlertsModal(); });
-      document.getElementById("placeAlertEnabled").addEventListener("change", syncAlertFieldsVisibility);
-      document.getElementById("refreshBtn").addEventListener("click", () => refreshAll({ forceSnodas: true }));
-      document.getElementById("addPlaceBtn").addEventListener("click", () => openPlaceModal(null));
-
-      document.querySelectorAll("th[data-sort]").forEach(th => {
-        th.addEventListener("click", () => {
-          state.prefs.sort = th.dataset.sort;
-          savePrefs();
-          renderAll();
-        });
-      });
-
-      document.getElementById("baseDark").addEventListener("click", () => {
-        if (!state.map) return;
-        if (state.baseLayers.topo && state.map.hasLayer(state.baseLayers.topo)) state.map.removeLayer(state.baseLayers.topo);
-        if (state.baseLayers.dark && state.map.hasLayer(state.baseLayers.dark)) return;
-        state.baseLayers.dark = state.addDarkBase();
-        document.getElementById("baseDark").classList.add("active");
-        document.getElementById("baseTopo").classList.remove("active");
-      });
-      document.getElementById("baseTopo").addEventListener("click", () => {
-        if (!state.map) return;
-        if (state.baseLayers.dark && state.map.hasLayer(state.baseLayers.dark)) state.map.removeLayer(state.baseLayers.dark);
-        if (!state.map.hasLayer(state.baseLayers.topo)) state.baseLayers.topo.addTo(state.map);
-        document.getElementById("baseTopo").classList.add("active");
-        document.getElementById("baseDark").classList.remove("active");
-      });
-
-      document.getElementById("closeDetailBtn").addEventListener("click", closeDetail);
-      document.getElementById("detailBackdrop").addEventListener("click", (e) => { if (e.target.id === "detailBackdrop") closeDetail(); });
-      document.getElementById("editFromDetailBtn").addEventListener("click", () => {
-        const p = state.places.find(x => x.id === state.openDetailId);
-        if (p) openPlaceModal(p);
-      });
-
-      document.getElementById("closePlaceBtn").addEventListener("click", closePlaceModal);
-      document.getElementById("cancelPlaceBtn").addEventListener("click", closePlaceModal);
-      document.getElementById("placeBackdrop").addEventListener("click", (e) => { if (e.target.id === "placeBackdrop") closePlaceModal(); });
-
-      document.getElementById("placeWebcam").addEventListener("input", (e) => e.target.setCustomValidity(""));
-      document.getElementById("placeForm").addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const id = document.getElementById("placeId").value.trim();
-        const name = document.getElementById("placeName").value.trim();
-        const note = document.getElementById("placeNote").value.trim();
-        const lat = parseFloat(document.getElementById("placeLat").value);
-        const lon = parseFloat(document.getElementById("placeLon").value);
-        const rawWebcam = document.getElementById("placeWebcam").value.trim();
-        const webcamInput = document.getElementById("placeWebcam");
-        const webcamUrl = rawWebcam ? safeHttpUrl(rawWebcam) : null;
-        if (rawWebcam && !webcamUrl) {
-          webcamInput.setCustomValidity("Please enter a valid http:// or https:// URL.");
-          webcamInput.reportValidity();
-          return;
-        }
-        webcamInput.setCustomValidity("");
-        if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
-
-        const rawSnow48 = parseFloat(document.getElementById("placeAlertSnow48").value);
-        const rawMinBase = parseFloat(document.getElementById("placeAlertMinBase").value);
-        const alertEnabled = document.getElementById("placeAlertEnabled").checked;
-        const alertRule = normalizeAlertRule({
-          enabled: alertEnabled,
-          minSnow48In: isImp() ? rawSnow48 : (Number.isFinite(rawSnow48) ? rawSnow48 / 2.54 : 6),
-          minBaseIn: isImp() ? rawMinBase : (Number.isFinite(rawMinBase) ? rawMinBase / 2.54 : 6),
-          baseSource: document.getElementById("placeAlertBaseSrc").value,
-          cooldownHours: parseInt(document.getElementById("placeAlertCooldown").value, 10)
-        });
-
-        if (id) {
-          const idx = state.places.findIndex(p => p.id === id);
-          if (idx >= 0) {
-            const prev = state.places[idx];
-            const next = { ...prev, id, name, note, lat, lon, alert: alertRule };
-            if (webcamUrl) next.webcamUrl = webcamUrl;
-            else delete next.webcamUrl;
-            state.places[idx] = next;
-          }
-        } else {
-          const entry = { id: slugify(name), name, note, lat, lon, alert: alertRule };
-          if (webcamUrl) entry.webcamUrl = webcamUrl;
-          state.places.push(entry);
-        }
-        savePlaces();
-        if (alertRule.enabled && nativeBridge && typeof nativeBridge.requestNotificationPermission === "function") {
-          nativeBridge.requestNotificationPermission().catch(() => {});
-        }
-        closePlaceModal();
-        state.hasFitBounds = false;
-        await refreshAll();
-      });
-
-      document.getElementById("deletePlaceBtn").addEventListener("click", () => {
-        const id = document.getElementById("placeId").value;
-        if (!id) return;
-        state.places = state.places.filter(p => p.id !== id);
-        delete state.dataById[id];
-        savePlaces();
-        closePlaceModal();
-        closeDetail();
-        state.hasFitBounds = false;
-        renderAll();
-      });
-
-      document.getElementById("exportBtn").addEventListener("click", () => {
-        const blob = new Blob([JSON.stringify(state.places, null, 2)], { type: "application/json" });
-        const a = document.createElement("a");
-        a.href = URL.createObjectURL(blob);
-        a.download = "snowbase-places.json";
-        a.click();
-        URL.revokeObjectURL(a.href);
-      });
-
-      document.getElementById("importInput").addEventListener("change", async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        try {
-          const parsed = JSON.parse(await file.text());
-          if (!Array.isArray(parsed)) throw new Error("Expected a JSON array of places.");
-          const clean = parsed.filter(p => p && typeof p.name === "string" && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)))
-            .map(p => {
-              const entry = { id: p.id || slugify(p.name), name: p.name.trim(), note: p.note || "", lat: Number(p.lat), lon: Number(p.lon) };
-              if (p.reportKey && RESORT_SOURCES[p.reportKey]) entry.reportKey = p.reportKey;
-              const wc = safeHttpUrl(p.webcamUrl);
-              if (wc) entry.webcamUrl = wc;
-              if (p.alert && typeof p.alert === "object") entry.alert = normalizeAlertRule(p.alert);
-              return entry;
-            });
-          if (!clean.length) throw new Error("No valid places found.");
-          state.places = clean;
-          savePlaces();
-          state.hasFitBounds = false;
-          await refreshAll();
-        } catch (err) {
-          setNotice(`Import failed: ${err.message}`);
-        } finally {
-          e.target.value = "";
-        }
-      });
-
-      document.getElementById("resetBtn").addEventListener("click", async () => {
-        state.places = DEFAULT_PLACES.map(p => ({ ...p }));
-        savePlaces();
-        state.hasFitBounds = false;
-        await refreshAll();
-      });
-
-      window.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") {
-          if (document.getElementById("placeBackdrop").classList.contains("open")) closePlaceModal();
-          else if (document.getElementById("alertsBackdrop").classList.contains("open")) closeAlertsModal();
-          else if (document.getElementById("detailBackdrop").classList.contains("open")) closeDetail();
-        }
-      });
-
-      // Boot — hydrate from Android SharedPreferences when running inside Capacitor, then render & fetch
-      async function boot() {
-        if (nativeBridge && typeof nativeBridge.loadState === "function") {
-          try {
-            const st = await nativeBridge.loadState();
-            if (Array.isArray(st?.places) && st.places.length > 0) {
-              state.places = st.places;
-              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.places)); } catch {}
-            } else {
-              // First native launch: persist current/default places to SharedPreferences
-              await nativeBridge.savePlaces({ places: state.places }).catch(() => {});
-            }
-            if (st?.prefs && typeof st.prefs === "object") {
-              state.prefs = { unit: "imp", model: "best_match", view: "cards", sort: "custom", ...st.prefs };
-              try { localStorage.setItem(PREFS_KEY, JSON.stringify(state.prefs)); } catch {}
-            } else {
-              await nativeBridge.savePrefs({ prefs: state.prefs }).catch(() => {});
-            }
-            if (st?.alertStatus) state.alertStatus = st.alertStatus;
-          } catch (err) {
-            console.warn("Native loadState failed, using localStorage:", err);
-          }
-        }
-        renderAll();
-        refreshAll();
-        try {
-          initMap();
-        } catch (err) {
-          console.warn("Map failed to initialize:", err);
-        }
-      }
-
-      boot();
-    })();
-  </script>
+  <script src="js/units.js"></script>
+  <script src="js/snow-math.js"></script>
+  <script src="js/alerts.js"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>

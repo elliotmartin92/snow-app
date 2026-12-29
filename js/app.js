@@ -1,0 +1,2433 @@
+(() => {
+  "use strict";
+
+  const U = window.SnowBaseUnits;
+  const M = window.SnowBaseMath;
+  const A = window.SnowBaseAlerts;
+
+  const STORAGE_KEY = "snowbase_places_v1";
+  const PREFS_KEY = "snowbase_prefs_v1";
+  const RESORT_SEED_KEY = "snowbase_seed_resorts_v1";
+  const OM_CACHE_KEY = "snowbase_om_cache_v1";
+  const SNODAS_CACHE_KEY = "snowbase_snodas_cache_v1";
+  const RESORT_CACHE_KEY = "snowbase_resort_cache_v1";
+  const NWS_CACHE_KEY = "snowbase_nws_cache_v1";
+  const GPS_CACHE_KEY = "snowbase_gps_v1";
+
+  const FORECAST_DAYS = M.FORECAST_DAYS;
+  const ENSEMBLE_MODELS = M.ENSEMBLE_MODELS;
+  const MODEL_META = M.MODEL_META;
+  const DEFAULT_ALERT_RULE = A.DEFAULT_ALERT_RULE;
+  const BASE_SOURCE_LABELS = A.BASE_SOURCE_LABELS;
+
+  const NOAA_BASE = "https://mapservices.weather.noaa.gov/raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer";
+  const NEXRAD_TILE_URL = "https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913/{z}/{x}/{y}.png";
+  const SNODAS_TTL_MS = 60 * 60 * 1000;              // 60 min (SNODAS updates daily 06:00 UTC)
+  const RESORT_TTL_MS = 60 * 60 * 1000;              // 60 min
+  const RESORT_REFRESH_COOLDOWN_MS = 10 * 60 * 1000; // 10 min manual cooldown
+  const RESORT_ERR_TTL_MS = 15 * 60 * 1000;          // 15 min error backoff
+  const NWS_TTL_MS = 15 * 60 * 1000;                 // 15 min active alerts cache
+  const GPS_MAX_AGE_MS = 15 * 60 * 1000;             // 15 min cached GPS fix
+
+  const nativeBridge = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SnowBaseNative)
+    ? window.Capacitor.Plugins.SnowBaseNative
+    : null;
+
+  const RESORT_SOURCES = {
+    bristol: {
+      label: "Bristol Mountain",
+      pageUrl: "https://www.bristolmountain.com/conditions/",
+      fetchUrl: "https://www.bristolmountain.com/wp-json/wp/v2/pages/104",
+      kind: "bristol_wp"
+    },
+    holiday_valley: {
+      label: "Holiday Valley",
+      pageUrl: "https://www.holidayvalley.com/snow-report/",
+      fetchUrl: "https://www.holidayvalley.com/snow-report/",
+      kind: "holiday_valley_html"
+    }
+  };
+
+  const DEFAULT_WEBCAMS = {
+    "italy-hill": [
+      { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~3.5 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
+      { label: "Bristol Mountain Cams", dist: "~10 mi", url: "https://www.bristolmountain.com/webcam/" },
+      { label: "NY-14A Milo (WeatherBug)", dist: "~15 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481753" }
+    ],
+    "high-tor": [
+      { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~5 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
+      { label: "Bristol Mountain Cams", dist: "~9.4 mi", url: "https://www.bristolmountain.com/webcam/" }
+    ],
+    "van-neel": [
+      { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~3.8 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" },
+      { label: "NY-14A Milo (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481753" }
+    ],
+    "front-bristol": [
+      { label: "Bristol Mountain Cams", dist: "~0.6 mi", url: "https://www.bristolmountain.com/webcam/" },
+      { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" }
+    ],
+    "bristol-mountain": [
+      { label: "Bristol Mountain Cams", dist: "on-site", url: "https://www.bristolmountain.com/webcam/" },
+      { label: "Italy / NY-53 Prattsburgh (WeatherBug)", dist: "~14 mi", url: "https://www.weatherbug.com/traffic-cam/italy-ny-14512/481718" }
+    ],
+    "ellison-park": [
+      { label: "I-590 @ Browncroft (WeatherBug)", dist: "~0.9 mi", url: "https://www.weatherbug.com/traffic-cam/penfield-ny-14526/481635" },
+      { label: "I-590 @ Edgewood (WeatherBug)", dist: "nearby", url: "https://www.weatherbug.com/traffic-cam/penfield-ny-14526/481636" }
+    ],
+    "lab-hollow": [
+      { label: "Labrador Mountain Cams", dist: "~0.4 mi", url: "https://www.skicny.com/labrador/" },
+      { label: "NY-11 @ NY-281/80 Tully (WeatherBug)", dist: "~3.1 mi", url: "https://www.weatherbug.com/traffic-cam/la-fayette-ny-13084/481053" },
+      { label: "I-81 N of Exit 14 Tully (WeatherBug)", dist: "~5 mi", url: "https://www.weatherbug.com/traffic-cam/lafayette-ny-13084/480539" }
+    ],
+    "holiday-valley": [
+      { label: "Holiday Valley Cams", dist: "on-site", url: "https://www.holidayvalley.com/webcams/" },
+      { label: "HoliMont SnowCam", dist: "nearby", url: "https://holimont.com/slope-report/" },
+      { label: "Ellicottville Cams (WeatherBug)", dist: "area hub", url: "https://www.weatherbug.com/traffic-cam/ellicottville-ny-14731" }
+    ],
+    "blue-hill": [
+      { label: "Kissing Bridge Cams", dist: "~9.8 mi", url: "https://www.kissingbridge.com/on-the-slopes/mountain-cams" },
+      { label: "Yorkshire Cams (WeatherBug)", dist: "area hub", url: "https://www.weatherbug.com/traffic-cam/yorkshire-ny-14042" },
+      { label: "Holiday Valley Cams", dist: "~18 mi", url: "https://www.holidayvalley.com/webcams/" }
+    ],
+    "boutwell": [
+      { label: "I-90 @ New Rd (WeatherBug)", dist: "~12 mi", url: "https://www.weatherbug.com/traffic-cam/south-dayton-ny-14138/480408" },
+      { label: "Cherry Creek Cams (WeatherBug)", dist: "area hub", url: "https://www.weatherbug.com/traffic-cam/cherry-creek-ny-14723" }
+    ]
+  };
+
+  const CAM_ICON_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>`;
+
+  const DEFAULT_PLACES = [
+    { id: "blue-hill", name: "Blue Hill", note: "Blue Hill State Forest · Yorkshire, NY", lat: 42.5020, lon: -78.5331 },
+    { id: "boutwell", name: "Boutwell", note: "Boutwell Hill State Forest · Cherry Creek, NY", lat: 42.3126, lon: -79.1725 },
+    { id: "ellison-park", name: "Ellison Park", note: "Rochester, NY", lat: 43.1498, lon: -77.5247 },
+    { id: "front-bristol", name: "Front Bristol", note: "Bristol Mountain area · South Bristol, NY", lat: 42.7453, lon: -77.4043 },
+    { id: "high-tor", name: "High Tor", note: "High Tor WMA · Naples, NY", lat: 42.6131, lon: -77.3578 },
+    { id: "lab-hollow", name: "Lab Hollow", note: "Labrador Hollow Unique Area · Tully, NY", lat: 42.7860, lon: -76.0460 },
+    { id: "van-neel", name: "Van Neel", note: "", lat: 42.5131, lon: -77.2652 },
+    { id: "italy-hill", name: "Italy Hill", note: "", lat: 42.6132, lon: -77.3125 },
+    { id: "bristol-mountain", name: "Bristol Mountain", note: "Ski Resort · Canandaigua, NY", lat: 42.7418, lon: -77.4157, reportKey: "bristol" },
+    { id: "holiday-valley", name: "Holiday Valley", note: "Ski Resort · Ellicottville, NY", lat: 42.2620, lon: -78.6668, reportKey: "holiday_valley" }
+  ];
+
+  // State
+  const state = {
+    places: loadPlaces(),
+    prefs: loadPrefs(),
+    dataById: {},
+    modelCompareCache: {},
+    snodasError: false,
+    snodasStaleCount: 0,
+    omCachedTs: null,
+    openDetailId: null,
+    lastUpdated: null,
+    alertStatus: null,
+    userLocation: loadGpsCache(),
+    gpsLoading: false,
+    mapFullscreen: false,
+    map: null,
+    markersLayer: null,
+    probeMarker: null,
+    snodasOverlay: null,
+    radarOverlay: null,
+    updateSnodasOverlay: null,
+    baseLayers: {}
+  };
+
+  // Convenience wrappers over SnowBaseUnits using current unit preference
+  const isImp = () => state.prefs.unit === "imp";
+  const esc = U.esc;
+  const safeHttpUrl = U.safeHttpUrl;
+  const slugify = U.slugify;
+  const depthUnit = () => U.depthUnit(isImp());
+  const elevUnit = () => U.elevUnit(isImp());
+  const depthFromM = (m, digits = 1) => U.depthFromM(m, isImp(), digits);
+  const depthNumFromM = (m) => U.depthNumFromM(m, isImp());
+  const snowFromCm = (cm, digits = 1) => U.snowFromCm(cm, isImp(), digits);
+  const snowNumFromCm = (cm) => U.snowNumFromCm(cm, isImp());
+  const snowRangeFromCm = (minCm, maxCm, digits = 1) => U.snowRangeFromCm(minCm, maxCm, isImp(), digits);
+  const depthFromIn = (inches, digits = 0) => U.depthFromIn(inches, isImp(), digits);
+  const depthRangeFromIn = (minIn, maxIn) => U.depthRangeFromIn(minIn, maxIn, isImp());
+  const elevFromM = (m) => U.elevFromM(m, isImp());
+  const elevNumFromM = (m) => U.elevNumFromM(m, isImp());
+  const tempFromC = (c) => U.tempFromC(c, isImp());
+  const windFromKmh = (kmh) => U.windFromKmh(kmh, isImp());
+  const precipFromMm = (mm) => U.precipFromMm(mm, isImp());
+  const distFromKm = (km) => U.distFromKm(km, isImp());
+  const wmoInfo = M.wmoInfo;
+  const normalizeAlertRule = A.normalizeAlertRule;
+  const evaluateAlertRule = A.evaluateAlertRule;
+
+  // Batched render scheduler (avoids re-rendering DOM per individual SNODAS/resort/NWS completion)
+  let renderTimer = null;
+  let pendingDetailRefresh = false;
+
+  function scheduleRender({ updateDetail = false, delayMs = 120 } = {}) {
+    if (updateDetail) pendingDetailRefresh = true;
+    if (renderTimer != null) return;
+    renderTimer = setTimeout(() => {
+      renderTimer = null;
+      const shouldUpdateDetail = pendingDetailRefresh;
+      pendingDetailRefresh = false;
+      requestAnimationFrame(() => {
+        renderAll();
+        if (shouldUpdateDetail && state.openDetailId) {
+          openDetail(state.openDetailId, true);
+        }
+      });
+    }, delayMs);
+  }
+
+  function flushRender({ updateDetail = false } = {}) {
+    if (renderTimer != null) {
+      clearTimeout(renderTimer);
+      renderTimer = null;
+    }
+    const shouldUpdateDetail = updateDetail || pendingDetailRefresh;
+    pendingDetailRefresh = false;
+    renderAll();
+    if (shouldUpdateDetail && state.openDetailId) {
+      openDetail(state.openDetailId, true);
+    }
+  }
+
+  // History API overlay stack (Back button closes topmost overlay / fullscreen map)
+  let overlayHistoryDepth = 0;
+  let expectedHistoryPops = 0;
+
+  function pushOverlayHistory(name, { replace = false } = {}) {
+    try {
+      if (replace && overlayHistoryDepth > 0) {
+        history.replaceState({ snowbaseOverlay: name, depth: overlayHistoryDepth }, "");
+      } else {
+        overlayHistoryDepth++;
+        history.pushState({ snowbaseOverlay: name, depth: overlayHistoryDepth }, "");
+      }
+    } catch {}
+  }
+
+  function popOverlayHistory(count = 1) {
+    const n = Math.min(count, overlayHistoryDepth);
+    if (n <= 0) return;
+    overlayHistoryDepth -= n;
+    expectedHistoryPops++;
+    try {
+      if (n === 1) history.back();
+      else history.go(-n);
+    } catch {
+      expectedHistoryPops = Math.max(0, expectedHistoryPops - 1);
+    }
+  }
+
+  function closeTopmostOverlayFromBack() {
+    if (document.getElementById("placeBackdrop").classList.contains("open")) {
+      closePlaceModal({ fromPop: true });
+      return true;
+    }
+    if (document.getElementById("alertsBackdrop").classList.contains("open")) {
+      closeAlertsModal({ fromPop: true });
+      return true;
+    }
+    if (document.getElementById("detailBackdrop").classList.contains("open")) {
+      closeDetail({ fromPop: true });
+      return true;
+    }
+    if (state.mapFullscreen) {
+      setMapFullscreen(false, { fromPop: true });
+      return true;
+    }
+    return false;
+  }
+
+  window.addEventListener("popstate", () => {
+    if (expectedHistoryPops > 0) {
+      expectedHistoryPops--;
+      return;
+    }
+    if (overlayHistoryDepth > 0) overlayHistoryDepth--;
+    closeTopmostOverlayFromBack();
+  });
+
+  // Storage helpers
+  function readJsonStorage(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function writeJsonStorage(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  }
+
+  function getReportKey(place) {
+    if (!place) return null;
+    if (place.reportKey && RESORT_SOURCES[place.reportKey]) return place.reportKey;
+    const match = DEFAULT_PLACES.find(d => d.id === place.id && d.reportKey);
+    return match ? match.reportKey : null;
+  }
+
+  function getWebcams(place) {
+    if (!place) return [];
+    const list = [];
+    const seen = new Set();
+    const add = (label, url, dist = "") => {
+      const clean = safeHttpUrl(url);
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      list.push({ label: label || "Webcam", url: clean, dist: dist || "" });
+    };
+    if (place.webcamUrl) add("Custom Webcam", place.webcamUrl, "saved");
+    if (Array.isArray(place.webcams)) {
+      place.webcams.forEach(c => { if (c && c.url) add(c.label, c.url, c.dist); });
+    }
+    if (DEFAULT_WEBCAMS[place.id]) {
+      DEFAULT_WEBCAMS[place.id].forEach(c => add(c.label, c.url, c.dist));
+    } else {
+      const normName = String(place.name || "").trim().toLowerCase();
+      const lat = Number(place.lat);
+      const lon = Number(place.lon);
+      const match = DEFAULT_PLACES.find(d =>
+        (normName && d.name.trim().toLowerCase() === normName) ||
+        (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(d.lat - lat) < 0.01 && Math.abs(d.lon - lon) < 0.01)
+      );
+      if (match && DEFAULT_WEBCAMS[match.id]) {
+        DEFAULT_WEBCAMS[match.id].forEach(c => add(c.label, c.url, c.dist));
+      }
+    }
+    return list;
+  }
+
+  function loadPlaces() {
+    let places = null;
+    const parsed = readJsonStorage(STORAGE_KEY, null);
+    if (Array.isArray(parsed) && parsed.length > 0) places = parsed;
+
+    if (!places) {
+      places = DEFAULT_PLACES.map(p => ({ ...p }));
+      try { localStorage.setItem(RESORT_SEED_KEY, "1"); } catch {}
+      return places;
+    }
+
+    let seeded = false;
+    try { seeded = localStorage.getItem(RESORT_SEED_KEY) === "1"; } catch {}
+    if (!seeded) {
+      let changed = false;
+      DEFAULT_PLACES.filter(d => d.reportKey).forEach(resort => {
+        if (!places.some(p => p.id === resort.id)) {
+          places.push({ ...resort });
+          changed = true;
+        }
+      });
+      try {
+        localStorage.setItem(RESORT_SEED_KEY, "1");
+        if (changed) localStorage.setItem(STORAGE_KEY, JSON.stringify(places));
+      } catch {}
+    }
+    return places;
+  }
+
+  function savePlaces() {
+    writeJsonStorage(STORAGE_KEY, state.places);
+    if (nativeBridge && typeof nativeBridge.savePlaces === "function") {
+      nativeBridge.savePlaces({ places: state.places }).catch(err => console.warn("Native savePlaces failed:", err));
+    }
+  }
+
+  function loadPrefs() {
+    const defaults = { unit: "imp", model: "best_match", view: "cards", sort: "custom" };
+    const saved = readJsonStorage(PREFS_KEY, null);
+    if (saved && typeof saved === "object") {
+      const merged = { ...defaults, ...saved };
+      if (!MODEL_META[merged.model]) merged.model = "best_match";
+      return merged;
+    }
+    return defaults;
+  }
+
+  function savePrefs() {
+    writeJsonStorage(PREFS_KEY, state.prefs);
+    if (nativeBridge && typeof nativeBridge.savePrefs === "function") {
+      nativeBridge.savePrefs({ prefs: state.prefs }).catch(err => console.warn("Native savePrefs failed:", err));
+    }
+  }
+
+  // GPS Location helpers (for Distance sort)
+  function loadGpsCache() {
+    const entry = readJsonStorage(GPS_CACHE_KEY, null);
+    if (!entry || !Number.isFinite(entry.lat) || !Number.isFinite(entry.lon)) return null;
+    return entry;
+  }
+
+  function getPlaceDistanceKm(place) {
+    if (!state.userLocation || !place) return null;
+    return U.haversineKm(state.userLocation.lat, state.userLocation.lon, place.lat, place.lon);
+  }
+
+  function requestUserLocation({ silent = false } = {}) {
+    return new Promise((resolve, reject) => {
+      if (!navigator.geolocation || typeof navigator.geolocation.getCurrentPosition !== "function") {
+        const err = new Error("Geolocation is not supported in this browser/device.");
+        if (!silent) setNotice(err.message);
+        reject(err);
+        return;
+      }
+      state.gpsLoading = true;
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          state.gpsLoading = false;
+          const loc = {
+            lat: pos.coords.latitude,
+            lon: pos.coords.longitude,
+            accuracyM: pos.coords.accuracy,
+            ts: Date.now()
+          };
+          state.userLocation = loc;
+          writeJsonStorage(GPS_CACHE_KEY, loc);
+          renderAll();
+          resolve(loc);
+        },
+        (err) => {
+          state.gpsLoading = false;
+          const msg = err?.code === 1
+            ? "Location permission denied — enable GPS/location access to sort sites by distance."
+            : "Could not get current GPS location. Check location services and try again.";
+          if (!silent) setNotice(msg);
+          reject(err || new Error(msg));
+        },
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: GPS_MAX_AGE_MS }
+      );
+    });
+  }
+
+  // Network helper
+  async function httpGetText(url, timeoutMs = 10000, headers = null) {
+    if (nativeBridge && typeof nativeBridge.httpGet === "function") {
+      const res = await nativeBridge.httpGet({ url, timeoutMs });
+      if (!res || res.status < 200 || res.status >= 300) {
+        throw new Error(`HTTP ${res ? res.status : "error"}`);
+      }
+      return String(res.body || "");
+    }
+    const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const opts = {};
+      if (ctrl) opts.signal = ctrl.signal;
+      if (headers) opts.headers = headers;
+      const res = await fetch(url, opts);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.text();
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  // Open-Meteo cache (offline / last-known fallback)
+  function omSpotCacheKey(lat, lon, model) {
+    return `${lat.toFixed(4)},${lon.toFixed(4)}|${model}`;
+  }
+
+  function getCachedOmSpot(lat, lon, model) {
+    const cache = readJsonStorage(OM_CACHE_KEY, {});
+    const entry = cache[omSpotCacheKey(lat, lon, model)];
+    if (!entry || !entry.ts || !entry.raw) return null;
+    return entry;
+  }
+
+  function setCachedOmBatch(places, model, rawArr) {
+    const cache = readJsonStorage(OM_CACHE_KEY, {});
+    const now = Date.now();
+    places.forEach((p, idx) => {
+      if (rawArr[idx]) {
+        cache[omSpotCacheKey(p.lat, p.lon, model)] = { ts: now, raw: rawArr[idx] };
+      }
+    });
+    const keys = Object.keys(cache);
+    if (keys.length > 60) {
+      keys.sort((a, b) => (cache[a].ts || 0) - (cache[b].ts || 0))
+        .slice(0, keys.length - 60)
+        .forEach(k => delete cache[k]);
+    }
+    writeJsonStorage(OM_CACHE_KEY, cache);
+  }
+
+  async function fetchOpenMeteoBatch(places, model) {
+    if (!places.length) return [];
+    const lats = places.map(p => p.lat.toFixed(4)).join(",");
+    const lons = places.map(p => p.lon.toFixed(4)).join(",");
+    const isEnsemble = model === "ensemble";
+    const modelsParam = isEnsemble ? ENSEMBLE_MODELS.join(",") : model;
+
+    const url = new URL("https://api.open-meteo.com/v1/forecast");
+    url.searchParams.set("latitude", lats);
+    url.searchParams.set("longitude", lons);
+    url.searchParams.set("current", "temperature_2m,snow_depth,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code");
+    url.searchParams.set("hourly", "snowfall,snow_depth,freezing_level_height,temperature_2m,precipitation,rain,precipitation_probability,weather_code");
+    url.searchParams.set("daily", "weather_code,temperature_2m_max,temperature_2m_min,snowfall_sum,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset");
+    url.searchParams.set("past_days", "1");
+    url.searchParams.set("forecast_days", String(FORECAST_DAYS));
+    url.searchParams.set("timezone", "auto");
+    url.searchParams.set("models", modelsParam);
+
+    const text = await httpGetText(url.toString(), 15000);
+    const json = JSON.parse(text);
+    return Array.isArray(json) ? json : [json];
+  }
+
+  function processOmPayload(raw, model) {
+    return model === "ensemble"
+      ? M.processEnsembleBatch(raw, ENSEMBLE_MODELS)
+      : M.processOpenMeteo(raw);
+  }
+
+  // SNODAS cache — keeps stale entries beyond 60-min TTL as fallback on NOAA errors
+  function snodasCacheKey(lat, lon) {
+    return `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  }
+
+  function getCachedSnodas(lat, lon, { allowStale = false } = {}) {
+    const entry = readJsonStorage(SNODAS_CACHE_KEY, {})[snodasCacheKey(lat, lon)];
+    if (!entry || !entry.ts || !entry.data) return null;
+    const isExpired = (Date.now() - entry.ts) > SNODAS_TTL_MS;
+    if (isExpired && !allowStale) return null;
+    return { ...entry.data, ts: entry.ts, cached: true, stale: isExpired };
+  }
+
+  function setCachedSnodas(lat, lon, data) {
+    const cache = readJsonStorage(SNODAS_CACHE_KEY, {});
+    cache[snodasCacheKey(lat, lon)] = { ts: Date.now(), data };
+    const keys = Object.keys(cache);
+    if (keys.length > 50) {
+      keys.sort((a, b) => (cache[a].ts || 0) - (cache[b].ts || 0))
+        .slice(0, keys.length - 50)
+        .forEach(k => delete cache[k]);
+    }
+    writeJsonStorage(SNODAS_CACHE_KEY, cache);
+  }
+
+  async function fetchSnodasPoint(lat, lon, { force = false } = {}) {
+    if (!force) {
+      const cached = getCachedSnodas(lat, lon, { allowStale: false });
+      if (cached) return cached;
+    }
+
+    const extent = `${(lon - 0.05).toFixed(4)},${(lat - 0.05).toFixed(4)},${(lon + 0.05).toFixed(4)},${(lat + 0.05).toFixed(4)}`;
+    const geometry = JSON.stringify({ x: lon, y: lat, spatialReference: { wkid: 4326 } });
+
+    const u = new URL(`${NOAA_BASE}/identify`);
+    u.searchParams.set("f", "json");
+    u.searchParams.set("geometry", geometry);
+    u.searchParams.set("geometryType", "esriGeometryPoint");
+    u.searchParams.set("sr", "4326");
+    u.searchParams.set("layers", "all:0,4");
+    u.searchParams.set("tolerance", "1");
+    u.searchParams.set("mapExtent", extent);
+    u.searchParams.set("imageDisplay", "400,400,96");
+    u.searchParams.set("returnGeometry", "false");
+    const url = u.toString();
+
+    const parseVal = (val) => {
+      if (val == null) return null;
+      const s = String(val).trim().toLowerCase();
+      if (!s || s === "nodata" || s === "null" || s === "nan") return null;
+      const n = parseFloat(s);
+      if (!Number.isFinite(n) || n < 0 || n > 5000) return null;
+      return n;
+    };
+
+    let json;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const text = await httpGetText(url, 10000);
+        json = JSON.parse(text);
+        break;
+      } catch (err) {
+        if (attempt === 1) throw err;
+        await new Promise(r => setTimeout(r, 600));
+      }
+    }
+    const results = json.results || [];
+    const dImg = results.find(r => r.layerId === 3);
+    const sImg = results.find(r => r.layerId === 7);
+    const fp = results.find(r => r.layerId === 2 || r.layerId === 6 || (r.attributes && r.attributes.idp_validtime));
+    const depthM = dImg ? parseVal(dImg.attributes?.["Service Pixel Value"]) : null;
+    const sweMm = sImg ? parseVal(sImg.attributes?.["Service Pixel Value"]) : null;
+    const validTime = fp?.attributes?.idp_validtime || null;
+
+    const data = { depthM, sweMm, validTime };
+    if (depthM != null || validTime != null) setCachedSnodas(lat, lon, data);
+    return { ...data, ts: Date.now(), cached: false, stale: false };
+  }
+
+  // NWS active winter alerts (free, no API key, US public domain)
+  function nwsCacheKey(lat, lon) {
+    // Round to 0.1° (~11 km) so nearby spots share the same county/zone query
+    return `${lat.toFixed(1)},${lon.toFixed(1)}`;
+  }
+
+  function getCachedNws(lat, lon, { allowStale = false } = {}) {
+    const entry = readJsonStorage(NWS_CACHE_KEY, {})[nwsCacheKey(lat, lon)];
+    if (!entry || !entry.ts || !Array.isArray(entry.alerts)) return null;
+    const isExpired = (Date.now() - entry.ts) > NWS_TTL_MS;
+    if (isExpired && !allowStale) return null;
+    return entry.alerts;
+  }
+
+  function setCachedNws(lat, lon, alerts) {
+    const cache = readJsonStorage(NWS_CACHE_KEY, {});
+    cache[nwsCacheKey(lat, lon)] = { ts: Date.now(), alerts };
+    const keys = Object.keys(cache);
+    if (keys.length > 30) {
+      keys.sort((a, b) => (cache[a].ts || 0) - (cache[b].ts || 0))
+        .slice(0, keys.length - 30)
+        .forEach(k => delete cache[k]);
+    }
+    writeJsonStorage(NWS_CACHE_KEY, cache);
+  }
+
+  const nwsInFlight = {};
+  async function fetchNwsAlerts(lat, lon, { force = false } = {}) {
+    const key = nwsCacheKey(lat, lon);
+    if (!force) {
+      const cached = getCachedNws(lat, lon, { allowStale: false });
+      if (cached) return cached;
+    }
+    if (nwsInFlight[key]) return nwsInFlight[key];
+    const url = `https://api.weather.gov/alerts/active?point=${lat.toFixed(4)},${lon.toFixed(4)}`;
+    const job = (async () => {
+      try {
+        const text = await httpGetText(url, 8000, { Accept: "application/geo+json" });
+        const json = JSON.parse(text);
+        const alerts = A.filterNwsWinterAlerts(json);
+        setCachedNws(lat, lon, alerts);
+        return alerts;
+      } catch (err) {
+        const stale = getCachedNws(lat, lon, { allowStale: true });
+        if (stale) return stale;
+        return [];
+      } finally {
+        delete nwsInFlight[key];
+      }
+    })();
+    nwsInFlight[key] = job;
+    return job;
+  }
+
+  // Resort snow reports
+  const resortInFlight = {};
+  function readResortCache() {
+    return readJsonStorage(RESORT_CACHE_KEY, {});
+  }
+
+  function getCachedResort(key, { maxAgeMs = RESORT_TTL_MS } = {}) {
+    const entry = readResortCache()[key];
+    if (!entry || !entry.ts) return null;
+    const ttl = entry.error ? RESORT_ERR_TTL_MS : maxAgeMs;
+    if (Date.now() - entry.ts > ttl) return null;
+    if (entry.error) {
+      return entry.data ? { ...entry.data, stale: true, ts: entry.ts } : { error: true, sourceUrl: RESORT_SOURCES[key]?.pageUrl };
+    }
+    return entry.data ? { ...entry.data, ts: entry.ts } : null;
+  }
+
+  function setCachedResort(key, data, { isError = false } = {}) {
+    const cache = readResortCache();
+    const prev = cache[key];
+    const now = Date.now();
+    const storedData = isError ? (prev?.data && !prev.data.error ? prev.data : data) : data;
+    cache[key] = { ts: now, lastAttemptTs: now, error: isError, data: storedData };
+    writeJsonStorage(RESORT_CACHE_KEY, cache);
+  }
+
+  function parseInchesRange(raw) {
+    if (!raw) return { minIn: null, maxIn: null };
+    const nums = String(raw).match(/\d+(?:\.\d+)?/g);
+    if (!nums || !nums.length) return { minIn: null, maxIn: null };
+    const a = parseFloat(nums[0]);
+    const b = nums.length > 1 ? parseFloat(nums[1]) : a;
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return { minIn: null, maxIn: null };
+    return { minIn: Math.min(a, b), maxIn: Math.max(a, b) };
+  }
+
+  function cleanText(str) {
+    return String(str || "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function parseHolidayValleyReport(html, sourceUrl) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const findBigNumber = (labelRe) => {
+      const headings = [...doc.querySelectorAll("h3.box-label, h3")];
+      const h = headings.find(el => labelRe.test(cleanText(el.textContent)));
+      const valEl = h?.parentElement?.querySelector(".big-number");
+      return valEl ? cleanText(valEl.textContent) : null;
+    };
+
+    const rawBase = findBigNumber(/base\s*depth/i) || cleanText(doc.querySelector(".conditions-widget .snow-value")?.textContent);
+    const raw24 = findBigNumber(/past\s*24\s*hrs?/i);
+    const rawSeason = findBigNumber(/season\s*total/i);
+
+    const base = parseInchesRange(rawBase);
+    const past24 = parseInchesRange(raw24);
+    const season = parseInchesRange(rawSeason);
+
+    const numVar = (name) => {
+      const m = html.match(new RegExp(`var\\s+${name}\\s*=\\s*(\\d+)`));
+      return m ? parseInt(m[1], 10) : null;
+    };
+    const liftsOpen = numVar("liftsValue") ?? numVar("liftsValueWidget");
+    const liftsTotal = numVar("totalValueLift") ?? numVar("totalValueLiftWidget");
+    const trailsOpen = numVar("trailsValue") ?? numVar("trailsValueWidget");
+    const trailsTotal = numVar("totalTrail") ?? numVar("totalTrailWidget");
+
+    const noteEl = doc.querySelector(".comments .comment-text p");
+    const note = noteEl ? cleanText(noteEl.textContent) : "";
+    const isOpen = (liftsOpen != null && liftsOpen > 0) || (trailsOpen != null && trailsOpen > 0) || (base.maxIn != null && base.maxIn > 0);
+
+    return {
+      source: "Holiday Valley",
+      sourceUrl,
+      isOpen,
+      statusText: isOpen ? "Open" : "Closed / Pre-season",
+      baseMinIn: base.minIn,
+      baseMaxIn: base.maxIn,
+      past24In: past24.maxIn,
+      seasonIn: season.maxIn,
+      liftsOpen,
+      liftsTotal,
+      trailsOpen,
+      trailsTotal,
+      updated: null,
+      note
+    };
+  }
+
+  function parseBristolReport(json, sourceUrl) {
+    const html = json?.content?.rendered || "";
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    doc.querySelectorAll("style, script").forEach(el => el.remove());
+
+    let liftsOpen = 0, liftsTotal = 0;
+    let trailsOpen = 0, trailsTotal = 0;
+    let sawLiftTable = false, sawTrailTable = false;
+
+    doc.querySelectorAll("table").forEach(table => {
+      const headerRow = table.querySelector("tr");
+      if (!headerRow) return;
+      const headers = [...headerRow.querySelectorAll("th, td")].map(c => cleanText(c.textContent).toLowerCase());
+      const dataRows = [...table.querySelectorAll("tr")].slice(1);
+      if (headers[0] === "lift" && headers.includes("status")) {
+        sawLiftTable = true;
+        dataRows.forEach(r => {
+          const cells = r.querySelectorAll("td");
+          if (cells.length < 2) return;
+          liftsTotal++;
+          if (/^open/i.test(cleanText(cells[1].textContent))) liftsOpen++;
+        });
+      } else if (headers[0] === "trail" && headers.includes("status") && headers.some(h => h.includes("surface"))) {
+        const isNordic = dataRows.some(r => /km\s*loop/i.test(cleanText(r.textContent)));
+        if (isNordic) return;
+        sawTrailTable = true;
+        dataRows.forEach(r => {
+          const cells = r.querySelectorAll("td");
+          if (cells.length < 2) return;
+          trailsTotal++;
+          if (/^open/i.test(cleanText(cells[1].textContent))) trailsOpen++;
+        });
+      }
+    });
+
+    const updatedEl = doc.querySelector(".last-modified-timestamp");
+    const updated = updatedEl ? cleanText(updatedEl.textContent) : (json?.modified_gmt ? `${json.modified_gmt.replace("T", " ").slice(0, 16)} UTC` : null);
+
+    const fullText = cleanText(doc.body?.textContent);
+    let note = "";
+    const scHead = [...doc.querySelectorAll("h2, h3, h4")].find(h => /surface\s*conditions/i.test(cleanText(h.textContent)));
+    if (scHead) {
+      const sections = [...doc.querySelectorAll(".avia_textblock")];
+      const idx = sections.findIndex(s => s.contains(scHead));
+      if (idx >= 0 && sections[idx + 1]) {
+        const clone = sections[idx + 1].cloneNode(true);
+        clone.querySelectorAll("a, strong").forEach(el => {
+          if (/season\s*pass/i.test(el.textContent)) el.remove();
+        });
+        note = cleanText(clone.textContent).replace(/Last Updated:.*$/i, "").replace(/Get your\s+[\d\s–-]*!/gi, "").trim();
+      }
+    }
+
+    const baseMatch = (note + " " + fullText).match(/\b(?:base\s*depth\s*[:\-]?\s*(\d+(?:\.\d+)?)(?:\s*(?:"|″|in\.?|inches))?(?:\s*(?:[-–]|to)\s*(\d+(?:\.\d+)?)(?:\s*(?:"|″|in\.?|inches))?)?|base\s*[:\-]?\s*(\d+(?:\.\d+)?)\s*(?:"|″|in\.?|inches)(?:\s*(?:[-–]|to)\s*(\d+(?:\.\d+)?)\s*(?:"|″|in\.?|inches)?)?)/i);
+    const base = baseMatch ? parseInchesRange(baseMatch[0]) : { minIn: null, maxIn: null };
+    const isOpen = (sawLiftTable && liftsOpen > 0) || (sawTrailTable && trailsOpen > 0);
+
+    return {
+      source: "Bristol Mountain",
+      sourceUrl,
+      isOpen,
+      statusText: isOpen ? "Open" : "Closed / Pre-season",
+      baseMinIn: base.minIn,
+      baseMaxIn: base.maxIn,
+      past24In: null,
+      seasonIn: null,
+      liftsOpen: sawLiftTable ? liftsOpen : null,
+      liftsTotal: sawLiftTable ? liftsTotal : null,
+      trailsOpen: sawTrailTable ? trailsOpen : null,
+      trailsTotal: sawTrailTable ? trailsTotal : null,
+      updated,
+      note
+    };
+  }
+
+  async function fetchResortReport(reportKey, { force = false } = {}) {
+    const src = RESORT_SOURCES[reportKey];
+    if (!src) return null;
+
+    const entry = readResortCache()[reportKey];
+    const now = Date.now();
+    if (force) {
+      const lastAttempt = entry?.lastAttemptTs || entry?.ts || 0;
+      if (lastAttempt && now - lastAttempt < RESORT_REFRESH_COOLDOWN_MS) {
+        if (entry?.data) return { ...entry.data, cached: true, stale: Boolean(entry.error), ts: entry.ts };
+        if (entry?.error) return { error: true, sourceUrl: src.pageUrl };
+      }
+    } else {
+      const cached = getCachedResort(reportKey);
+      if (cached) return { ...cached, cached: true };
+    }
+
+    if (resortInFlight[reportKey]) return resortInFlight[reportKey];
+
+    const job = (async () => {
+      try {
+        const body = await httpGetText(src.fetchUrl, 10000);
+        const data = src.kind === "bristol_wp"
+          ? parseBristolReport(JSON.parse(body), src.pageUrl)
+          : parseHolidayValleyReport(body, src.pageUrl);
+        setCachedResort(reportKey, data, { isError: false });
+        return { ...data, ts: Date.now() };
+      } catch (err) {
+        const fallback = { error: true, sourceUrl: src.pageUrl };
+        setCachedResort(reportKey, fallback, { isError: true });
+        throw err;
+      } finally {
+        delete resortInFlight[reportKey];
+      }
+    })();
+
+    resortInFlight[reportKey] = job;
+    return job;
+  }
+
+  // Model comparison (uses fixed current-hour depth lookup)
+  async function fetchModelComparison(place, curTimeIso = null) {
+    const key = `${place.lat.toFixed(4)},${place.lon.toFixed(4)}`;
+    const cached = state.modelCompareCache[key];
+    if (cached && Date.now() - cached.ts < 10 * 60 * 1000) return cached.data;
+
+    const url = new URL("https://api.open-meteo.com/v1/forecast");
+    url.searchParams.set("latitude", place.lat.toFixed(4));
+    url.searchParams.set("longitude", place.lon.toFixed(4));
+    url.searchParams.set("hourly", "snowfall,snow_depth");
+    url.searchParams.set("forecast_days", String(FORECAST_DAYS));
+    url.searchParams.set("timezone", "auto");
+    url.searchParams.set("models", ENSEMBLE_MODELS.join(","));
+
+    const text = await httpGetText(url.toString(), 12000);
+    const json = JSON.parse(text);
+    const out = M.parseModelComparison(json, ENSEMBLE_MODELS, curTimeIso, FORECAST_DAYS);
+
+    state.modelCompareCache[key] = { ts: Date.now(), data: out };
+    return out;
+  }
+
+  // Refresh all data (batched UI re-renders + offline OM cache + stale SNODAS fallback)
+  async function refreshAll({ forceSnodas = false, skipSnodas = false } = {}) {
+    const refreshBtn = document.getElementById("refreshBtn");
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = "Loading…";
+    state.snodasError = false;
+    state.snodasStaleCount = 0;
+    state.omCachedTs = null;
+    setNotice("");
+
+    renderPlaces();
+
+    try {
+      let omBatch;
+      let omFromCache = false;
+      let oldestCacheTs = null;
+
+      try {
+        omBatch = await fetchOpenMeteoBatch(state.places, state.prefs.model);
+        setCachedOmBatch(state.places, state.prefs.model, omBatch);
+      } catch (omErr) {
+        // Offline / spotty cell fallback: load cached Open-Meteo payloads per spot
+        const fallbackArr = state.places.map(p => getCachedOmSpot(p.lat, p.lon, state.prefs.model));
+        if (fallbackArr.some(Boolean)) {
+          omFromCache = true;
+          omBatch = fallbackArr.map(e => e?.raw || null);
+          const tsList = fallbackArr.filter(Boolean).map(e => e.ts);
+          oldestCacheTs = Math.min(...tsList);
+          state.omCachedTs = oldestCacheTs;
+          setNotice(`Offline or Open-Meteo unreachable (${omErr.message}). Showing cached forecast from ${U.fmtAge(oldestCacheTs)}.`);
+        } else {
+          throw omErr;
+        }
+      }
+
+      const omProcessed = omBatch.map(raw => raw ? processOmPayload(raw, state.prefs.model) : null);
+      state.places.forEach((p, idx) => {
+        const om = omProcessed[idx];
+        if (!om) return;
+        const reportKey = getReportKey(p);
+        const cachedSn = (!forceSnodas) ? getCachedSnodas(p.lat, p.lon, { allowStale: false }) : null;
+        const prevSnodas = state.dataById[p.id]?.snodas || cachedSn || { depthM: null, sweMm: null, validTime: null, loading: !skipSnodas };
+        const cachedRp = reportKey ? getCachedResort(reportKey) : null;
+        const prevResort = reportKey
+          ? (state.dataById[p.id]?.resort || cachedRp || { loading: !skipSnodas, sourceUrl: RESORT_SOURCES[reportKey].pageUrl })
+          : null;
+        const cachedNws = getCachedNws(p.lat, p.lon, { allowStale: true }) || [];
+        state.dataById[p.id] = {
+          om,
+          snodas: prevSnodas,
+          resort: prevResort,
+          nwsAlerts: state.dataById[p.id]?.nwsAlerts || cachedNws,
+          model: state.prefs.model,
+          omCachedTs: omFromCache ? oldestCacheTs : null
+        };
+      });
+      state.lastUpdated = omFromCache ? new Date(oldestCacheTs) : new Date();
+      state.modelCompareCache = {};
+      flushRender({ updateDetail: Boolean(state.openDetailId) });
+
+      if (!skipSnodas) {
+        // Resort reports in parallel (batched render)
+        const resortJobs = state.places
+          .map(p => ({ p, reportKey: getReportKey(p) }))
+          .filter(x => x.reportKey)
+          .map(async ({ p, reportKey }) => {
+            try {
+              const rp = await fetchResortReport(reportKey, { force: forceSnodas });
+              if (state.dataById[p.id]) {
+                state.dataById[p.id].resort = rp;
+                scheduleRender({ updateDetail: state.openDetailId === p.id });
+              }
+            } catch (err) {
+              console.warn("Resort report failed for", p.name, err);
+              const fallback = getCachedResort(reportKey, { maxAgeMs: Infinity }) || { error: true, sourceUrl: RESORT_SOURCES[reportKey].pageUrl };
+              if (state.dataById[p.id]) {
+                state.dataById[p.id].resort = fallback;
+                scheduleRender({ updateDetail: state.openDetailId === p.id });
+              }
+            }
+          });
+
+        // NWS active winter alerts in parallel (deduplicated by rounded grid key inside fetchNwsAlerts)
+        const nwsJobs = state.places.map(async (p) => {
+          const alerts = await fetchNwsAlerts(p.lat, p.lon, { force: forceSnodas });
+          if (state.dataById[p.id]) {
+            state.dataById[p.id].nwsAlerts = alerts;
+            scheduleRender({ updateDetail: state.openDetailId === p.id });
+          }
+        });
+
+        // NOAA SNODAS with concurrency cap of 3 + stale cache fallback on errors
+        const snodasResults = new Array(state.places.length);
+        let cursor = 0;
+        const worker = async () => {
+          while (cursor < state.places.length) {
+            const i = cursor++;
+            const p = state.places[i];
+            try {
+              const sn = await fetchSnodasPoint(p.lat, p.lon, { force: forceSnodas });
+              snodasResults[i] = sn;
+              if (state.dataById[p.id]) {
+                state.dataById[p.id].snodas = sn;
+                scheduleRender({ updateDetail: state.openDetailId === p.id });
+              }
+            } catch (err) {
+              state.snodasError = true;
+              console.warn("SNODAS failed for", p.name, err);
+              const stale = getCachedSnodas(p.lat, p.lon, { allowStale: true });
+              const fallback = stale
+                ? { ...stale, stale: true, error: false }
+                : { depthM: null, sweMm: null, validTime: null, error: true };
+              if (stale) state.snodasStaleCount++;
+              snodasResults[i] = fallback;
+              if (state.dataById[p.id]) {
+                state.dataById[p.id].snodas = fallback;
+                scheduleRender({ updateDetail: state.openDetailId === p.id });
+              }
+            }
+          }
+        };
+
+        await Promise.all([
+          ...resortJobs,
+          ...nwsJobs,
+          ...Array.from({ length: Math.min(3, state.places.length) }, worker)
+        ]);
+
+        const firstValid = snodasResults.find(s => s?.validTime)?.validTime;
+        if (firstValid) {
+          document.getElementById("snodasTimeNote").textContent = `NOAA SNODAS valid ${firstValid} UTC (~1 km grid, cached 1h) · Click anywhere on the map to inspect a spot.`;
+        }
+
+        if (state.snodasError && !omFromCache) {
+          const isFile = location.protocol === "file:";
+          if (isFile) {
+            setNotice("NOAA SNODAS blocks direct browser requests from file:// (Origin: null). Open-Meteo forecasts still work here — host on GitHub Pages or use the Android app for live NOAA ~1 km snow depth & overlay.");
+          } else if (state.snodasStaleCount > 0) {
+            setNotice(`NOAA SNODAS didn't respond for one or more spots — showing last cached SNODAS depth (${state.snodasStaleCount} stale) alongside live Open-Meteo forecasts.`);
+          } else {
+            setNotice("NOAA SNODAS timed out or didn't respond for one or more spots (temporary service hiccup or outside continental US). Open-Meteo depth and 10-day forecasts are loaded.");
+          }
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      setNotice(`Could not load forecast data: ${err.message}. Check your connection and click Refresh.`);
+    } finally {
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = "↻ Refresh";
+      flushRender({ updateDetail: Boolean(state.openDetailId) });
+    }
+  }
+
+  function setNotice(msg) {
+    const el = document.getElementById("statusNotice");
+    if (!msg) {
+      el.classList.add("hidden");
+      el.textContent = "";
+    } else {
+      el.classList.remove("hidden");
+      el.textContent = msg;
+    }
+  }
+
+  // Sorting
+  function getSortedPlaces() {
+    const list = state.places.map((p, idx) => ({ p, idx, d: state.dataById[p.id], distKm: getPlaceDistanceKm(p) }));
+    const key = state.prefs.sort;
+    if (key === "custom") return list.map(x => x.p);
+
+    const metric = (item) => {
+      if (key === "dist_asc") return item.distKm != null ? item.distKm : Infinity;
+      const d = item.d;
+      if (!d) return -Infinity;
+      switch (key) {
+        case "snodas_desc": return d.snodas?.depthM ?? -1;
+        case "om_desc": return d.om?.current?.snowDepthM ?? -1;
+        case "reported_desc": return d.resort?.baseMaxIn ?? (d.resort?.baseMinIn ?? -1);
+        case "past24_desc": return d.om?.past24Cm ?? -1;
+        case "snow48_desc": return d.om?.snow48Cm ?? -1;
+        case "snow10_desc": return d.om?.totalSnow10Cm ?? -1;
+        case "end_desc": return d.om?.endDepthM ?? -1;
+        case "name": return item.p.name.toLowerCase();
+        default: return item.idx;
+      }
+    };
+
+    list.sort((a, b) => {
+      const ma = metric(a), mb = metric(b);
+      if (key === "name") return ma.localeCompare(mb);
+      if (key === "dist_asc") return ma !== mb ? ma - mb : a.idx - b.idx;
+      if (mb !== ma) return mb - ma;
+      return a.idx - b.idx;
+    });
+    return list.map(x => x.p);
+  }
+
+  // Mini SVG Spark Bars (10-day snowfall)
+  function renderSparkBars(days, width = 220, height = 38) {
+    if (!days?.length) return "";
+    const vals = days.map(d => snowNumFromCm(d.snowfallCm));
+    const max = Math.max(isImp() ? 2 : 5, ...vals);
+    const gap = 3;
+    const barW = (width - gap * (days.length - 1)) / days.length;
+    const bars = days.map((d, i) => {
+      const v = vals[i];
+      const bh = Math.max(v > 0.05 ? 3 : 1.5, (v / max) * (height - 14));
+      const x = i * (barW + gap);
+      const y = height - 12 - bh;
+      const color = d.rainRisk ? "#f5a623" : v >= (isImp() ? 1.5 : 3.8) ? "#56c596" : v > 0.05 ? "#7ec8f2" : "#253847";
+      const spreadTip = (Number.isFinite(d.snowfallMinCm) && Number.isFinite(d.snowfallMaxCm))
+        ? ` (range ${snowRangeFromCm(d.snowfallMinCm, d.snowfallMaxCm)})`
+        : "";
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="2" fill="${color}"><title>${esc(U.fmtDayShort(d.date))}: ${esc(snowFromCm(d.snowfallCm))}${esc(spreadTip)}${d.rainRisk ? " (rain risk)" : ""}</title></rect>
+        <text x="${(x + barW / 2).toFixed(1)}" y="${height - 2}" text-anchor="middle" font-size="8.5" fill="#7f97aa">${esc(U.fmtDayTiny(d.date))}</text>`;
+    }).join("");
+    return `<svg viewBox="0 0 ${width} ${height}" width="100%" height="${height}" role="img" aria-label="10-day snowfall bars">${bars}</svg>`;
+  }
+
+  function formatSnodasSub(sn) {
+    if (!sn) return "~1 km US model";
+    if (sn.error) return "Unavailable";
+    const parts = [];
+    if (sn.sweMm != null) {
+      const density = M.classifySnowpackDensity(sn.depthM, sn.sweMm);
+      if (density) {
+        parts.push(`${Math.round(density.waterPct)}% H₂O · ${density.label}`);
+      } else {
+        parts.push(`SWE ${precipFromMm(sn.sweMm)}`);
+      }
+    } else {
+      parts.push("~1 km US model");
+    }
+    if (sn.stale && sn.ts) {
+      parts.push(`cached ${U.fmtAge(sn.ts)}`);
+    }
+    return parts.join(" · ");
+  }
+
+  // NWS active winter alert banner across all saved places
+  function renderNwsBanner() {
+    const el = document.getElementById("nwsAlertBanner");
+    if (!el) return;
+    const byEvent = new Map();
+    state.places.forEach(p => {
+      const alerts = state.dataById[p.id]?.nwsAlerts || [];
+      alerts.forEach(al => {
+        if (!byEvent.has(al.event)) {
+          byEvent.set(al.event, { event: al.event, severity: al.severity, places: new Set(), expires: al.expires });
+        }
+        byEvent.get(al.event).places.add(p.name);
+      });
+    });
+    if (!byEvent.size) {
+      el.classList.add("hidden");
+      el.innerHTML = "";
+      return;
+    }
+    const items = [...byEvent.values()].map(x => {
+      const placeList = [...x.places];
+      const where = placeList.length <= 3 ? placeList.join(", ") : `${placeList.slice(0, 3).join(", ")} +${placeList.length - 3}`;
+      const exp = x.expires ? ` (until ${new Date(x.expires).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" })})` : "";
+      return `<span>⚠ <strong>${esc(x.event)}</strong>: ${esc(where)}${esc(exp)}</span>`;
+    });
+    el.classList.remove("hidden");
+    el.innerHTML = items.join(" &nbsp;·&nbsp; ");
+  }
+
+  // Render KPIs
+  function renderKpis() {
+    const items = state.places.map(p => ({ p, d: state.dataById[p.id] })).filter(x => x.d?.om);
+    if (!items.length) return;
+
+    const bestSnodas = items.filter(x => x.d.snodas?.depthM != null).sort((a, b) => b.d.snodas.depthM - a.d.snodas.depthM)[0];
+    const bestOM = [...items].sort((a, b) => (b.d.om.current.snowDepthM ?? -1) - (a.d.om.current.snowDepthM ?? -1))[0];
+    if (bestSnodas) {
+      document.getElementById("kpiDeepVal").textContent = depthFromM(bestSnodas.d.snodas.depthM);
+      const staleTag = bestSnodas.d.snodas.stale ? " (stale)" : "";
+      document.getElementById("kpiDeepSub").textContent = `${bestSnodas.p.name}${staleTag} · OM: ${depthFromM(bestSnodas.d.om.current.snowDepthM)}`;
+    } else {
+      document.getElementById("kpiDeepVal").textContent = depthFromM(bestOM.d.om.current.snowDepthM);
+      document.getElementById("kpiDeepSub").textContent = `${bestOM.p.name} (Open-Meteo)`;
+    }
+
+    const best10 = [...items].sort((a, b) => b.d.om.totalSnow10Cm - a.d.om.totalSnow10Cm)[0];
+    document.getElementById("kpiSnowVal").textContent = snowFromCm(best10.d.om.totalSnow10Cm);
+    const spread10 = best10.d.om.isEnsemble
+      ? ` · Range ${snowRangeFromCm(best10.d.om.totalSnow10MinCm, best10.d.om.totalSnow10MaxCm, 0)}`
+      : (best10.d.om.peakDay ? ` · Peak ${U.fmtDayShort(best10.d.om.peakDay.date)}` : "");
+    document.getElementById("kpiSnowSub").textContent = `${best10.p.name}${spread10}`;
+
+    const best48 = [...items].sort((a, b) => b.d.om.snow48Cm - a.d.om.snow48Cm)[0];
+    document.getElementById("kpi48Val").textContent = snowFromCm(best48.d.om.snow48Cm);
+    const spread48 = best48.d.om.isEnsemble
+      ? ` · ${snowRangeFromCm(best48.d.om.snow48MinCm, best48.d.om.snow48MaxCm, 1)}`
+      : "";
+    document.getElementById("kpi48Sub").textContent = `${best48.p.name}${spread48}`;
+
+    const bestEnd = [...items].sort((a, b) => (b.d.om.endDepthM ?? -1) - (a.d.om.endDepthM ?? -1))[0];
+    document.getElementById("kpiEndVal").textContent = depthFromM(bestEnd.d.om.endDepthM);
+    const meta = MODEL_META[state.prefs.model];
+    document.getElementById("kpiEndSub").textContent = `${bestEnd.p.name} (${meta ? meta.shortLabel || meta.label : state.prefs.model})`;
+  }
+
+  // Render Cards & Table
+  function renderPlaces() {
+    const sorted = getSortedPlaces();
+    const grid = document.getElementById("cardsGrid");
+    const tbody = document.getElementById("compareTbody");
+
+    grid.classList.toggle("hidden", state.prefs.view !== "cards");
+    document.getElementById("tableWrap").classList.toggle("hidden", state.prefs.view !== "table");
+
+    grid.innerHTML = sorted.map(p => {
+      const d = state.dataById[p.id];
+      const distKm = getPlaceDistanceKm(p);
+      const distTxt = distKm != null ? ` · ${distFromKm(distKm)}` : "";
+
+      if (!d) {
+        return `<article class="card loading" data-id="${esc(p.id)}">
+          <div class="card-head"><div><div class="card-title">${esc(p.name)}</div><div class="card-sub">${esc(p.note || `${p.lat.toFixed(3)}, ${p.lon.toFixed(3)}`)}${esc(distTxt)}</div></div></div>
+          <div class="meta-line">Loading snow depth &amp; 10-day forecast…</div>
+        </article>`;
+      }
+      const om = d.om;
+      const sn = d.snodas;
+      const rp = d.resort;
+      const nwsAlerts = d.nwsAlerts || [];
+      const [, curIcon] = wmoInfo(om.current.code);
+      const today = om.days[0];
+      const badge = om.snow48Cm >= 5.0
+        ? `<span class="pill pill-fresh">+${esc(snowFromCm(om.snow48Cm))} / 48h</span>`
+        : om.totalSnow10Cm >= 7.5
+          ? `<span class="pill pill-snow">${esc(snowFromCm(om.totalSnow10Cm))} / 10d</span>`
+          : om.rainRiskDays > 0
+            ? `<span class="pill pill-warn">${om.rainRiskDays} rain risk</span>`
+            : `<span class="pill pill-muted">${esc(tempFromC(om.current.tempC))} ${curIcon}</span>`;
+
+      const nwsChipHtml = nwsAlerts.length
+        ? `<span class="pill pill-bad" title="${esc(nwsAlerts[0].headline)}">⚠ ${esc(nwsAlerts[0].event)}${nwsAlerts.length > 1 ? ` +${nwsAlerts.length - 1}` : ""}</span>`
+        : "";
+
+      const slrChipHtml = (om.upcomingQuality && (om.snow48Cm >= 1.0 || om.totalSnow10Cm >= 3.0))
+        ? `<span class="pill ${om.upcomingQuality.tone === "powder" ? "pill-powder" : om.upcomingQuality.tone === "wet" ? "pill-warn" : "pill-muted"}" title="${esc(`Temp-based snow-to-liquid ratio ~${om.upcomingQuality.ratio}:1 (Open-Meteo default uses ~7:1). Est. SLR-adjusted 48h: ${snowFromCm(om.slrSnow48Cm)}`)}" >~${om.upcomingQuality.ratio}:1 ${esc(om.upcomingQuality.label)}</span>`
+        : "";
+
+      let resortHtml = "";
+      if (rp) {
+        const baseTxt = depthRangeFromIn(rp.baseMinIn, rp.baseMaxIn);
+        const ltParts = [];
+        if (rp.liftsOpen != null && rp.liftsTotal != null) ltParts.push(`${rp.liftsOpen}/${rp.liftsTotal} lifts`);
+        if (rp.trailsOpen != null && rp.trailsTotal != null) ltParts.push(`${rp.trailsOpen}/${rp.trailsTotal} trails`);
+        const subParts = [];
+        if (rp.past24In != null) subParts.push(`24h: ${depthFromIn(rp.past24In, 0)}`);
+        if (rp.seasonIn != null) subParts.push(`Season: ${depthFromIn(rp.seasonIn, 0)}`);
+        if (rp.updated) subParts.push(`Upd. ${rp.updated}`);
+        if (rp.stale && rp.ts) subParts.push(`cached ${U.fmtAge(rp.ts)}`);
+        const closedCls = rp.isOpen ? "" : " is-closed";
+        const dotColor = rp.isOpen ? "var(--good)" : "var(--dim)";
+        const rightTop = rp.loading ? "Loading…" : rp.error ? "Unavailable" : (rp.statusText || "Official");
+        const mainVal = rp.loading ? "…" : rp.error ? "—" : (baseTxt || (rp.isOpen ? "Not posted" : "Pre-season"));
+        const noteLine = (!rp.loading && !rp.error && !baseTxt && rp.note)
+          ? `<div class="resort-note">${esc(rp.note)}</div>`
+          : (subParts.length ? `<div class="resort-note">${esc(subParts.join(" · "))}</div>` : "");
+        resortHtml = `
+        <div class="resort-box${closedCls}">
+          <div class="resort-top">
+            <span><i class="dot" style="background:${dotColor}"></i>Reported Base (Official)</span>
+            <span>${esc(rightTop)}</span>
+          </div>
+          <div class="resort-mid">
+            <span class="resort-val">${esc(mainVal)}</span>
+            <span class="resort-meta">${esc(ltParts.join(" · "))}</span>
+          </div>
+          ${noteLine}
+        </div>`;
+      }
+
+      const cams = getWebcams(p);
+      const camChipHtml = cams.length
+        ? `<a class="cam-chip" href="${esc(cams[0].url)}" target="_blank" rel="noopener" title="${esc(`${cams[0].label}${cams[0].dist ? ` (${cams[0].dist})` : ""}${cams.length > 1 ? ` · +${cams.length - 1} more in details` : ""}`)}" aria-label="Open nearby webcam for ${esc(p.name)}">${CAM_ICON_SVG}<span>${cams.length > 1 ? `Cams (${cams.length})` : "Cam"} ↗</span></a>`
+        : "";
+      const al = evaluateAlertRule(p, d);
+      const alertChipHtml = al.enabled
+        ? `<span class="pill ${al.triggered ? "pill-alert" : "pill-alert-idle"}" title="${esc(`Alert: >${depthFromIn(al.rule.minSnow48In, 1)}/48h when base ≥ ${depthFromIn(al.rule.minBaseIn, 1)} (${al.statusText})`)}">${al.triggered ? "🔔 Alert Ready" : "🔔 Alert On"}</span>`
+        : "";
+
+      const snow10Summary = om.isEnsemble
+        ? `${snowFromCm(om.totalSnow10Cm)} (${snowRangeFromCm(om.totalSnow10MinCm, om.totalSnow10MaxCm, 0)})`
+        : `${snowFromCm(om.totalSnow10Cm)} total · Day 10: ${depthFromM(om.endDepthM)}`;
+
+      return `<article class="card" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="Open 10-day forecast for ${esc(p.name)}">
+        <div class="card-head">
+          <div>
+            <div class="card-title">${esc(p.name)}</div>
+            <div class="card-sub">${esc(p.note || `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`)} · ${esc(elevFromM(om.elevM))}${esc(distTxt)}</div>
+          </div>
+          <div class="card-head-right">
+            ${badge}
+            ${alertChipHtml}
+            ${camChipHtml}
+          </div>
+        </div>
+        ${(nwsChipHtml || slrChipHtml) ? `<div class="card-chips">${nwsChipHtml}${slrChipHtml}</div>` : ""}
+
+        <div class="stat-grid">
+          <div class="stat-box">
+            <div class="lbl"><span class="dot" style="background:var(--snodas)"></span>SNODAS Base</div>
+            <div class="val">${esc(depthFromM(sn?.depthM))}</div>
+            <div class="sub">${esc(formatSnodasSub(sn))}</div>
+          </div>
+          <div class="stat-box">
+            <div class="lbl"><span class="dot" style="background:var(--gfs)"></span>Open-Meteo Base</div>
+            <div class="val">${esc(depthFromM(om.current.snowDepthM))}</div>
+            <div class="sub">24h new: ${esc(snowFromCm(om.past24Cm))}${om.upcomingQuality && om.snow48Cm >= 1 ? ` · SLR 48h ~${esc(snowFromCm(om.slrSnow48Cm))}` : ""}</div>
+          </div>
+        </div>
+        ${resortHtml}
+
+        <div class="spark-wrap">
+          <div class="spark-head">
+            <span>${om.isEnsemble ? "10d Ensemble (Median)" : "10-Day Snowfall Forecast"}</span>
+            <strong>${esc(snow10Summary)}</strong>
+          </div>
+          ${renderSparkBars(om.days, 280, 42)}
+        </div>
+
+        <div class="card-foot">
+          <span>${curIcon} ${esc(tempFromC(om.current.tempC))} · Wind ${esc(windFromKmh(om.current.windKmh))} ${esc(U.compass(om.current.windDir))} (g ${esc(windFromKmh(om.current.gustKmh))})</span>
+          <span>${today?.sunrise ? `${esc(U.fmtTime(today.sunrise))}–${esc(U.fmtTime(today.sunset))}` : ""}</span>
+        </div>
+      </article>`;
+    }).join("");
+
+    tbody.innerHTML = sorted.map(p => {
+      const d = state.dataById[p.id];
+      const distKm = getPlaceDistanceKm(p);
+      const distCell = distKm != null ? esc(distFromKm(distKm)) : `<span class="meta-line">—</span>`;
+      if (!d) return `<tr><td><strong>${esc(p.name)}</strong></td><td class="num">${distCell}</td><td colspan="10" class="meta-line">Loading…</td></tr>`;
+      const om = d.om;
+      const sn = d.snodas;
+      const rp = d.resort;
+      const rpBase = rp ? depthRangeFromIn(rp.baseMinIn, rp.baseMaxIn) : null;
+      const rpCell = !rp
+        ? `<span class="meta-line">—</span>`
+        : rp.loading
+          ? `<span class="meta-line">…</span>`
+          : rpBase
+            ? `<strong style="color:var(--good);">${esc(rpBase)}</strong>`
+            : `<span class="meta-line">${rp.error ? "N/A" : (rp.isOpen ? "—" : "Closed")}</span>`;
+      const peakText = om.peakDay && om.peakDay.snowfallCm > 0.1
+        ? `${U.fmtDayShort(om.peakDay.date)} (${snowFromCm(om.peakDay.snowfallCm)})`
+        : "—";
+      const nwsTag = d.nwsAlerts?.length ? ` <span class="pill pill-bad" title="${esc(d.nwsAlerts[0].event)}">⚠</span>` : "";
+      const snow10Txt = om.isEnsemble
+        ? `${snowFromCm(om.totalSnow10Cm)} <span class="meta-line">(${snowRangeFromCm(om.totalSnow10MinCm, om.totalSnow10MaxCm, 0)})</span>`
+        : esc(snowFromCm(om.totalSnow10Cm));
+      return `<tr data-id="${esc(p.id)}">
+        <td><strong>${esc(p.name)}</strong>${nwsTag}<div class="meta-line">${esc(elevFromM(om.elevM))}</div></td>
+        <td class="num">${distCell}</td>
+        <td class="num"><strong>${esc(depthFromM(sn?.depthM))}</strong>${sn?.stale ? ` <span class="meta-line">*</span>` : ""}</td>
+        <td class="num">${esc(depthFromM(om.current.snowDepthM))}</td>
+        <td class="num">${rpCell}</td>
+        <td class="num">${esc(snowFromCm(om.past24Cm))}</td>
+        <td class="num">${esc(snowFromCm(om.snow48Cm))}</td>
+        <td class="num" style="color:var(--accent); font-weight:600;">${snow10Txt}</td>
+        <td class="num"><strong>${esc(depthFromM(om.endDepthM))}</strong></td>
+        <td class="num">${esc(peakText)}</td>
+        <td class="num">${om.rainRiskDays > 0 ? `<span class="pill pill-warn">${om.rainRiskDays}d</span>` : `<span class="meta-line">0d</span>`}</td>
+        <td style="width:150px;">${renderSparkBars(om.days, 140, 28)}</td>
+      </tr>`;
+    }).join("");
+
+    grid.querySelectorAll(".cam-chip").forEach(link => {
+      link.addEventListener("click", e => e.stopPropagation());
+      link.addEventListener("keydown", e => e.stopPropagation());
+    });
+    grid.querySelectorAll(".card").forEach(card => {
+      const open = () => openDetail(card.dataset.id);
+      card.addEventListener("click", open);
+      card.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+    });
+    tbody.querySelectorAll("tr[data-id]").forEach(tr => {
+      tr.addEventListener("click", () => openDetail(tr.dataset.id));
+    });
+  }
+
+  // Detail SVG chart — UNIFIED Y-axis scale for snowfall & projected base
+  function renderSnowAndBaseChart(om, snodas) {
+    const days = om.days;
+    if (!days.length) return "";
+    const W = 820, H = 232;
+    const pad = { top: 20, right: 20, bottom: 34, left: 48 };
+    const iw = W - pad.left - pad.right;
+    const ih = H - pad.top - pad.bottom;
+
+    const snowVals = days.map(d => snowNumFromCm(d.snowfallCm));
+    const snowMaxVals = days.map(d => Number.isFinite(d.snowfallMaxCm) ? snowNumFromCm(d.snowfallMaxCm) : 0);
+    const depthVals = days.map(d => depthNumFromM(d.endDepthM));
+    const depthMinVals = days.map(d => Number.isFinite(d.endDepthMinM) ? depthNumFromM(d.endDepthMinM) : null);
+    const depthMaxVals = days.map(d => Number.isFinite(d.endDepthMaxM) ? depthNumFromM(d.endDepthMaxM) : null);
+    const snVal = depthNumFromM(snodas?.depthM);
+
+    // Unified scale across both daily snowfall AND projected base depth (+ ensemble envelope)
+    const unifiedMax = Math.max(
+      isImp() ? 6 : 15,
+      ...snowVals,
+      ...snowMaxVals,
+      ...depthVals.filter(v => v != null),
+      ...depthMaxVals.filter(v => v != null),
+      snVal ?? 0
+    ) * 1.15;
+
+    const yOf = (val) => pad.top + ih - (val / unifiedMax) * ih;
+    const slotW = iw / days.length;
+    const barW = Math.max(12, slotW * 0.56);
+
+    // Horizontal grid lines (single unified left axis)
+    let gridSvg = "";
+    for (let t = 0; t <= 4; t++) {
+      const frac = t / 4;
+      const y = pad.top + ih - frac * ih;
+      const lbl = (unifiedMax * frac).toFixed(unifiedMax < 8 ? 1 : 0);
+      gridSvg += `<line x1="${pad.left}" y1="${y.toFixed(1)}" x2="${W - pad.right}" y2="${y.toFixed(1)}" stroke="#1e2e3b" stroke-width="1"/>
+        <text x="${pad.left - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#98aec0">${lbl}</text>`;
+    }
+
+    // Optional ensemble min–max shaded band for projected base depth
+    let bandSvg = "";
+    if (om.isEnsemble) {
+      const bandPts = days.map((d, i) => {
+        if (depthMinVals[i] == null || depthMaxVals[i] == null) return null;
+        return { x: pad.left + i * slotW + slotW / 2, yLo: yOf(depthMinVals[i]), yHi: yOf(depthMaxVals[i]) };
+      }).filter(Boolean);
+      if (bandPts.length >= 2) {
+        const top = bandPts.map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.yHi.toFixed(1)}`).join(" ");
+        const bot = [...bandPts].reverse().map(pt => `L${pt.x.toFixed(1)},${pt.yLo.toFixed(1)}`).join(" ");
+        bandSvg = `<path d="${top} ${bot} Z" fill="#4de0b2" fill-opacity="0.14" stroke="none"/>`;
+      }
+    }
+
+    // Daily snowfall bars + optional ensemble whisker
+    const bars = days.map((d, i) => {
+      const v = snowVals[i];
+      const bh = Math.max(0, (v / unifiedMax) * ih);
+      const x = pad.left + i * slotW + (slotW - barW) / 2;
+      const cx = x + barW / 2;
+      const y = pad.top + ih - bh;
+      const fill = d.rainRisk ? "#f5a623" : "#7ec8f2";
+      const valLabel = v >= (isImp() ? 0.15 : 0.35)
+        ? `<text x="${cx.toFixed(1)}" y="${Math.max(pad.top + 10, y - 5).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="600" fill="${fill}">${v.toFixed(1)}</text>`
+        : "";
+      let whisker = "";
+      if (om.isEnsemble && Number.isFinite(d.snowfallMinCm) && Number.isFinite(d.snowfallMaxCm) && d.snowfallMaxCm > d.snowfallMinCm + 0.1) {
+        const wLo = yOf(snowNumFromCm(d.snowfallMinCm));
+        const wHi = yOf(snowNumFromCm(d.snowfallMaxCm));
+        whisker = `<line x1="${cx.toFixed(1)}" y1="${wHi.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${wLo.toFixed(1)}" stroke="#e8f1f8" stroke-width="1.3" opacity="0.65"/>`;
+      }
+      const rangeTitle = (Number.isFinite(d.snowfallMinCm) && Number.isFinite(d.snowfallMaxCm))
+        ? ` (range ${snowRangeFromCm(d.snowfallMinCm, d.snowfallMaxCm)})`
+        : "";
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${fill}" fill-opacity="0.88"><title>${esc(U.fmtDayShort(d.date))}: ${esc(snowFromCm(d.snowfallCm))} snow${esc(rangeTitle)} · End base ${esc(depthFromM(d.endDepthM))}${d.rainRisk ? " · Rain risk" : ""}</title></rect>
+        ${whisker}
+        ${valLabel}
+        <text x="${cx.toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="10.5" fill="#98aec0">${esc(U.fmtDayShort(d.date))}</text>`;
+    }).join("");
+
+    // Base depth line
+    const pts = days.map((d, i) => {
+      const dv = depthVals[i];
+      if (dv == null) return null;
+      return { x: pad.left + i * slotW + slotW / 2, y: yOf(dv), dv, date: d.date };
+    }).filter(Boolean);
+
+    const linePath = pts.map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
+    const dots = pts.map(pt => `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.6" fill="#0c141b" stroke="#4de0b2" stroke-width="2"><title>${esc(U.fmtDayShort(pt.date))} end base: ${pt.dv.toFixed(1)} ${depthUnit()}</title></circle>`).join("");
+
+    // SNODAS baseline dashed line
+    let snLine = "";
+    if (snVal != null) {
+      const sy = yOf(snVal);
+      snLine = `<line x1="${pad.left}" y1="${sy.toFixed(1)}" x2="${W - pad.right}" y2="${sy.toFixed(1)}" stroke="#4de0b2" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.72"/>
+        <text x="${pad.left + 4}" y="${Math.max(pad.top + 11, sy - 4).toFixed(1)}" font-size="9.5" fill="#4de0b2">SNODAS today: ${snVal.toFixed(1)} ${depthUnit()}${snodas?.stale ? " (stale)" : ""}</text>`;
+    }
+
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="10-day snowfall and projected base chart (unified scale)">
+      ${gridSvg}
+      ${bandSvg}
+      ${snLine}
+      ${bars}
+      <path d="${linePath}" fill="none" stroke="#4de0b2" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+      ${dots}
+      <text x="${pad.left - 8}" y="${pad.top - 6}" text-anchor="end" font-size="9.5" fill="#98aec0">${depthUnit()} (shared)</text>
+    </svg>`;
+  }
+
+  function renderFreezeChart(om) {
+    const days = om.days;
+    if (!days.length || om.elevM == null) return `<div class="meta-line">Elevation data unavailable for freezing-level chart.</div>`;
+    const W = 820, H = 140;
+    const pad = { top: 16, right: 20, bottom: 26, left: 54 };
+    const iw = W - pad.left - pad.right;
+    const ih = H - pad.top - pad.bottom;
+
+    const elev = elevNumFromM(om.elevM);
+    const avgs = days.map(d => elevNumFromM(d.avgFreezeM));
+    const allVals = [elev, ...avgs.filter(v => v != null)];
+    const minV = Math.max(0, Math.min(...allVals) - (isImp() ? 500 : 150));
+    const maxV = Math.max(...allVals) + (isImp() ? 700 : 200);
+    const range = Math.max(100, maxV - minV);
+    const yOf = v => pad.top + ih - ((v - minV) / range) * ih;
+    const slotW = iw / days.length;
+
+    const ey = yOf(elev);
+    const pts = days.map((d, i) => avgs[i] == null ? null : ({ x: pad.left + i * slotW + slotW / 2, y: yOf(avgs[i]), v: avgs[i], date: d.date })).filter(Boolean);
+    const path = pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    const dots = pts.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.4" fill="${p.v > elev ? "#f5a623" : "#7ec8f2"}"><title>${esc(U.fmtDayShort(p.date))}: avg freeze ${Math.round(p.v).toLocaleString()} ${elevUnit()}</title></circle>`).join("");
+    const xLbls = days.map((d, i) => `<text x="${(pad.left + i * slotW + slotW / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="#98aec0">${esc(U.fmtDayShort(d.date))}</text>`).join("");
+
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="10-day freezing level vs spot elevation">
+      <line x1="${pad.left}" y1="${pad.top}" x2="${W - pad.right}" y2="${pad.top}" stroke="#1e2e3b"/>
+      <line x1="${pad.left}" y1="${pad.top + ih}" x2="${W - pad.right}" y2="${pad.top + ih}" stroke="#1e2e3b"/>
+      <text x="${pad.left - 8}" y="${pad.top + 4}" text-anchor="end" font-size="10" fill="#6f8699">${Math.round(maxV).toLocaleString()}</text>
+      <text x="${pad.left - 8}" y="${pad.top + ih + 4}" text-anchor="end" font-size="10" fill="#6f8699">${Math.round(minV).toLocaleString()}</text>
+      <line x1="${pad.left}" y1="${ey.toFixed(1)}" x2="${W - pad.right}" y2="${ey.toFixed(1)}" stroke="#56c596" stroke-width="1.4" stroke-dasharray="5 4"/>
+      <text x="${W - pad.right - 4}" y="${Math.max(pad.top + 10, ey - 4).toFixed(1)}" text-anchor="end" font-size="9.5" fill="#56c596">Spot elev: ${Math.round(elev).toLocaleString()} ${elevUnit()}</text>
+      <path d="${path}" fill="none" stroke="#b9a4ff" stroke-width="2.2" stroke-linejoin="round"/>
+      ${dots}
+      ${xLbls}
+    </svg>`;
+  }
+
+  function renderHourlyStrip(om) {
+    const hrs = om.hourly48 || [];
+    if (!hrs.length) return "";
+    const cells = hrs.map((h, i) => {
+      const [, icon] = wmoInfo(h.code ?? 0);
+      const isRain = (h.rainMm != null ? h.rainMm > 0.2 : (h.precipMm > 0.2 && h.snowfallCm < 0.05 && (h.tempC ?? 0) > 1));
+      const isSnow = h.snowfallCm >= 0.05;
+      const flWarm = om.elevM != null && h.freezeM != null && h.freezeM > om.elevM + 100;
+      const dayLabel = (i === 0 || String(h.time).endsWith("T00:00"))
+        ? `${String(h.time).slice(5, 10)} `
+        : "";
+      const timeTxt = i === 0 ? "Now" : `${dayLabel}${U.fmtHourShort(h.time)}`;
+      const snowTxt = isSnow ? snowFromCm(h.snowfallCm, 1) : "—";
+      const precipTxt = isRain
+        ? `💧${precipFromMm(h.rainMm ?? h.precipMm)}`
+        : (h.precipProb != null && h.precipProb >= 20 ? `${h.precipProb}%` : "");
+      const flTxt = h.freezeM != null ? `${Math.round(elevNumFromM(h.freezeM)).toLocaleString()}${elevUnit()}` : "—";
+      return `<div class="hour-cell${isSnow ? " is-snow" : isRain ? " is-rain" : ""}" title="${esc(`${h.time} · ${tempFromC(h.tempC)} · Snow ${snowFromCm(h.snowfallCm)} · Precip ${precipFromMm(h.precipMm)} · Freeze ${elevFromM(h.freezeM)}`)}">
+        <div class="hour-time">${esc(timeTxt)}</div>
+        <div class="hour-icon">${icon}</div>
+        <div class="hour-temp">${esc(tempFromC(h.tempC))}</div>
+        <div class="hour-snow">${esc(snowTxt)}</div>
+        ${precipTxt ? `<div class="${isRain ? "hour-rain" : "hour-fl"}">${esc(precipTxt)}</div>` : `<div class="hour-fl">&nbsp;</div>`}
+        <div class="hour-fl${flWarm ? " is-warm" : ""}">${esc(flTxt)}</div>
+      </div>`;
+    }).join("");
+    return `<div class="chart-panel">
+      <div class="chart-title">
+        <h3>Next 48 Hours — Timing &amp; Freezing Level</h3>
+        <div class="legend-inline">
+          <span><i class="dot" style="background:#7ec8f2"></i>Snow hour</span>
+          <span><i class="dot" style="background:#f5a623"></i>Rain / freeze above spot</span>
+        </div>
+      </div>
+      <div class="hourly-scroll">${cells}</div>
+    </div>`;
+  }
+
+  // Open Detail Modal
+  async function openDetail(id, preserveScroll = false) {
+    const place = state.places.find(p => p.id === id);
+    const d = state.dataById[id];
+    if (!place || !d) return;
+
+    const backdrop = document.getElementById("detailBackdrop");
+    const wasOpen = backdrop.classList.contains("open");
+    state.openDetailId = id;
+    const om = d.om;
+    const sn = d.snodas;
+    const rp = d.resort;
+    const nwsAlerts = d.nwsAlerts || [];
+    const body = document.getElementById("detailBody");
+    const distKm = getPlaceDistanceKm(place);
+    const distSuffix = distKm != null ? ` · ${distFromKm(distKm)} away` : "";
+
+    document.getElementById("detailTitle").textContent = place.name;
+    document.getElementById("detailSubtitle").textContent = `${place.note ? place.note + " · " : ""}${place.lat.toFixed(4)}, ${place.lon.toFixed(4)} · ${elevFromM(om.elevM)}${distSuffix} · Model: ${MODEL_META[d.model]?.label || d.model}`;
+
+    const daysRows = om.days.map(day => {
+      const [wText, wIcon] = wmoInfo(day.code);
+      const flText = day.avgFreezeM != null ? elevFromM(day.avgFreezeM) : "—";
+      const flWarn = om.elevM != null && day.avgFreezeM != null && day.avgFreezeM > om.elevM + 100;
+      const spreadTxt = (Number.isFinite(day.snowfallMinCm) && Number.isFinite(day.snowfallMaxCm))
+        ? `<div class="meta-line">${esc(snowRangeFromCm(day.snowfallMinCm, day.snowfallMaxCm, 1))}</div>`
+        : "";
+      const slrTxt = day.snowfallCm > 0.05
+        ? `<span title="${esc(`Temp-adjusted ~${day.slrRatio}:1: ${snowFromCm(day.slrSnowCm)} (${day.snowQuality})`)}">${day.slrRatio}:1 <span class="meta-line">${esc(snowFromCm(day.slrSnowCm, 1))}</span></span>`
+        : `<span class="meta-line">—</span>`;
+      return `<tr>
+        <td><strong>${esc(U.fmtDayShort(day.date))}</strong></td>
+        <td>${wIcon} ${esc(wText)}</td>
+        <td class="num" style="color:${day.rainRisk ? "var(--warn)" : day.snowfallCm > 0.25 ? "var(--accent)" : "var(--muted)"}; font-weight:600;">${esc(snowFromCm(day.snowfallCm))}${spreadTxt}</td>
+        <td class="num">${slrTxt}</td>
+        <td class="num">${esc(depthFromM(day.endDepthM))}</td>
+        <td class="num">${esc(precipFromMm(day.precipMm))}${day.precipProb != null ? ` <span class="meta-line">${day.precipProb}%</span>` : ""}</td>
+        <td class="num">${esc(tempFromC(day.tMinC))} / ${esc(tempFromC(day.tMaxC))}</td>
+        <td class="num">${esc(windFromKmh(day.windMaxKmh))} <span class="meta-line">g ${esc(windFromKmh(day.gustMaxKmh))}</span></td>
+        <td class="num" style="color:${flWarn ? "var(--warn)" : "var(--good)"};">${esc(flText)}</td>
+        <td>${day.rainRisk ? `<span class="pill pill-warn">Rain risk</span>` : `<span class="meta-line">OK</span>`}</td>
+      </tr>`;
+    }).join("");
+
+    const spotWxUrl = `https://spotwx.com/products/grib_index.php?model=hrrr&lat=${place.lat.toFixed(4)}&lon=${place.lon.toFixed(4)}&tz=America/New_York`;
+    const gmapsUrl = `https://www.google.com/maps?q=${place.lat.toFixed(5)},${place.lon.toFixed(5)}`;
+    const nohrscUrl = `https://www.nohrsc.noaa.gov/interactive/html/map.html?var=ssm_depth&point=${place.lat.toFixed(4)},${place.lon.toFixed(4)}`;
+
+    const nwsDetailHtml = nwsAlerts.length
+      ? `<div class="nws-detail-panel">
+          <div class="chart-title" style="margin-bottom:0;">
+            <h3 style="color:#ffd7d6;">⚠ Active NWS Winter Alerts (${nwsAlerts.length})</h3>
+            <span class="pill pill-bad">${esc(nwsAlerts[0].severity)}</span>
+          </div>
+          ${nwsAlerts.map(al => `
+            <div class="nws-detail-item">
+              <div style="font-weight:600; color:#fff;">${esc(al.event)}${al.expires ? ` <span class="meta-line">· Expires ${esc(new Date(al.expires).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</span>` : ""}</div>
+              <div class="meta-line" style="color:#ffd7d6;">${esc(al.headline)}</div>
+              ${al.description ? `<div class="nws-detail-desc">${esc(al.description)}</div>` : ""}
+            </div>`).join("")}
+        </div>`
+      : "";
+
+    let resortDetailHtml = "";
+    let resortLinkHtml = "";
+    if (rp) {
+      const baseTxt = depthRangeFromIn(rp.baseMinIn, rp.baseMaxIn) || (rp.isOpen ? "Not posted" : "Pre-season");
+      const liftsTxt = rp.liftsOpen != null && rp.liftsTotal != null ? `${rp.liftsOpen} / ${rp.liftsTotal}` : "—";
+      const trailsTxt = rp.trailsOpen != null && rp.trailsTotal != null ? `${rp.trailsOpen} / ${rp.trailsTotal}` : "—";
+      const snowTxt = rp.past24In != null ? depthFromIn(rp.past24In, 0) : (rp.seasonIn != null ? depthFromIn(rp.seasonIn, 0) : "—");
+      const snowLbl = rp.past24In != null ? "Past 24h" : "Season Total";
+      const closedCls = rp.isOpen ? "" : " is-closed";
+      const badgeCls = rp.isOpen ? "pill-fresh" : "pill-muted";
+      resortDetailHtml = `
+        <div class="resort-panel${closedCls}">
+          <div class="chart-title" style="margin-bottom:0;">
+            <h3>Official Resort Snow Report</h3>
+            <span class="pill ${badgeCls}">${esc(rp.loading ? "Loading…" : rp.error ? "Unavailable" : (rp.statusText || "Official"))}</span>
+          </div>
+          <div class="resort-panel-stats">
+            <div class="resort-panel-stat"><div class="lbl">Reported Base</div><div class="val">${esc(rp.loading ? "…" : rp.error ? "—" : baseTxt)}</div></div>
+            <div class="resort-panel-stat"><div class="lbl">Lifts Open</div><div class="val">${esc(liftsTxt)}</div></div>
+            <div class="resort-panel-stat"><div class="lbl">Trails Open</div><div class="val">${esc(trailsTxt)}</div></div>
+            <div class="resort-panel-stat"><div class="lbl">${esc(snowLbl)}</div><div class="val">${esc(snowTxt)}</div></div>
+          </div>
+          ${rp.note ? `<div class="meta-line" style="color:var(--text);">${esc(rp.note)}</div>` : ""}
+          ${(rp.updated || rp.seasonIn != null) ? `<div class="meta-line">${esc([rp.seasonIn != null && rp.past24In != null ? `Season total: ${depthFromIn(rp.seasonIn, 0)}` : "", rp.updated ? `Last updated: ${rp.updated}` : ""].filter(Boolean).join(" · "))}</div>` : ""}
+        </div>`;
+      if (rp.sourceUrl) {
+        resortLinkHtml = `<a class="btn btn-sm" href="${esc(rp.sourceUrl)}" target="_blank" rel="noopener">Official Snow Report ↗</a>`;
+      }
+    }
+
+    const cams = getWebcams(place);
+    const camPanelHtml = cams.length
+      ? `<div class="cam-panel">
+          <div class="cam-panel-head">${CAM_ICON_SVG}<span>Nearby Webcams</span></div>
+          <div class="cam-list">
+            ${cams.map(c => `<a class="cam-btn" href="${esc(c.url)}" target="_blank" rel="noopener"><span>${esc(c.label)}</span>${c.dist ? `<span class="cam-dist">${esc(c.dist)}</span>` : ""}<span>↗</span></a>`).join("")}
+          </div>
+        </div>`
+      : "";
+    const al = evaluateAlertRule(place, d);
+    const alertDetailHtml = `
+      <div class="alert-status-card" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+        <div>
+          <div class="kpi-label">Snow Alert</div>
+          <div class="meta-line" style="color:var(--text); margin-top:2px;">
+            ${al.enabled
+              ? `Notify when <strong>48h &gt; ${esc(depthFromIn(al.rule.minSnow48In, 1))}</strong> and <strong>base &ge; ${esc(depthFromIn(al.rule.minBaseIn, 1))}</strong> (${esc(BASE_SOURCE_LABELS[al.rule.baseSource])}) · Currently ${esc(depthFromIn(al.baseIn, 1))} base / ${esc(depthFromIn(al.snow48In, 1))} 48h`
+              : "Opt-in alert is currently off for this site."}
+          </div>
+        </div>
+        <div class="controls">
+          <span class="pill ${al.triggered ? "pill-alert" : al.enabled ? "pill-alert-idle" : "pill-muted"}">${esc(al.statusText)}</span>
+          <button type="button" class="btn btn-sm" id="detailAlertEditBtn">${al.enabled ? "Edit Alert" : "Enable Alert"}</button>
+        </div>
+      </div>`;
+
+    const snodasChipSub = formatSnodasSub(sn) + (sn?.sweMm != null ? ` · SWE ${precipFromMm(sn.sweMm)}` : "");
+    const scrollY = preserveScroll ? backdrop.scrollTop : 0;
+    body.innerHTML = `
+      ${nwsDetailHtml}
+      ${resortDetailHtml}
+      ${alertDetailHtml}
+      <div class="model-grid" id="modelCompareGrid">
+        <div class="model-chip">
+          <div class="mname"><span class="dot" style="background:var(--snodas)"></span>SNODAS (~1 km)</div>
+          <div class="mval">${esc(depthFromM(sn?.depthM))}</div>
+          <div class="msub">${esc(snodasChipSub)}</div>
+        </div>
+        <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--gfs)"></span>GFS</div><div class="mval">…</div><div class="msub">Loading…</div></div>
+        <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--ecmwf)"></span>ECMWF IFS</div><div class="mval">…</div><div class="msub">Loading…</div></div>
+        <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--icon)"></span>ICON</div><div class="mval">…</div><div class="msub">Loading…</div></div>
+        <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--gem)"></span>GEM</div><div class="mval">…</div><div class="msub">Loading…</div></div>
+      </div>
+
+      ${renderHourlyStrip(om)}
+
+      <div class="chart-panel">
+        <div class="chart-title">
+          <h3>10-Day Snowfall &amp; Projected Base (${esc(MODEL_META[d.model]?.label || d.model)})</h3>
+          <div class="legend-inline">
+            <span><i class="dot" style="background:#7ec8f2"></i>Daily snow</span>
+            <span><i class="dot" style="background:#f5a623"></i>Rain-risk day</span>
+            <span><i class="dot" style="background:#4de0b2"></i>Projected base${om.isEnsemble ? " (band = min–max)" : ""}</span>
+          </div>
+        </div>
+        ${renderSnowAndBaseChart(om, sn)}
+      </div>
+
+      <div class="chart-panel">
+        <div class="chart-title">
+          <h3>Freezing Level vs. Spot Elevation</h3>
+          <div class="legend-inline">
+            <span><i class="dot" style="background:#7ec8f2"></i>At/below freezing (snow)</span>
+            <span><i class="dot" style="background:#f5a623"></i>Above spot elevation (rain/melt)</span>
+          </div>
+        </div>
+        ${renderFreezeChart(om)}
+      </div>
+
+      <div class="day-table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Day</th>
+              <th>Sky</th>
+              <th class="num">Snow (OM)</th>
+              <th class="num">SLR Est.</th>
+              <th class="num">End Base</th>
+              <th class="num">Precip</th>
+              <th class="num">Low / High</th>
+              <th class="num">Wind</th>
+              <th class="num">Freeze Lvl</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>${daysRows}</tbody>
+        </table>
+      </div>
+
+      ${camPanelHtml}
+
+      <div class="links-row">
+        ${resortLinkHtml}
+        <a class="btn btn-sm" href="${spotWxUrl}" target="_blank" rel="noopener">Open in SpotWx ↗</a>
+        <a class="btn btn-sm" href="${nohrscUrl}" target="_blank" rel="noopener">NOAA NOHRSC Map ↗</a>
+        <a class="btn btn-sm" href="${gmapsUrl}" target="_blank" rel="noopener">Google Maps ↗</a>
+        <a class="btn btn-sm" href="https://511ny.org/" target="_blank" rel="noopener">511NY Traffic Cams ↗</a>
+        <a class="btn btn-sm" href="https://snow.huntgrid.net/today" target="_blank" rel="noopener">HuntGrid Today ↗</a>
+      </div>
+    `;
+
+    backdrop.classList.add("open");
+    if (!wasOpen) pushOverlayHistory("detail");
+    backdrop.scrollTop = scrollY;
+    const editAlertBtn = document.getElementById("detailAlertEditBtn");
+    if (editAlertBtn) editAlertBtn.addEventListener("click", () => openPlaceModal(place));
+
+    try {
+      const models = await fetchModelComparison(place, om.current?.time || null);
+      if (state.openDetailId !== id) return;
+      const mGrid = document.getElementById("modelCompareGrid");
+      if (!mGrid) return;
+      mGrid.innerHTML = `
+        <div class="model-chip">
+          <div class="mname"><span class="dot" style="background:var(--snodas)"></span>SNODAS (~1 km)</div>
+          <div class="mval">${esc(depthFromM(sn?.depthM))}</div>
+          <div class="msub">${esc(snodasChipSub)}</div>
+        </div>
+        ${models.map(m => `
+          <div class="model-chip">
+            <div class="mname"><span class="dot" style="background:${m.color}"></span>${esc(m.label)}</div>
+            <div class="mval">${esc(depthFromM(m.currentDepthM))}</div>
+            <div class="msub">10d snow: ${esc(snowFromCm(m.totalSnowCm))}</div>
+          </div>
+        `).join("")}
+      `;
+    } catch (err) {
+      console.warn("Model compare failed:", err);
+    }
+  }
+
+  function closeDetail({ fromPop = false } = {}) {
+    const backdrop = document.getElementById("detailBackdrop");
+    const wasOpen = backdrop.classList.contains("open");
+    state.openDetailId = null;
+    backdrop.classList.remove("open");
+    if (wasOpen && !fromPop) popOverlayHistory();
+  }
+
+  // Place add/edit modal
+  function syncAlertFieldLabels() {
+    const u = depthUnit();
+    document.getElementById("placeAlertSnow48Lbl").textContent = `Next 48h snow > (${u})`;
+    document.getElementById("placeAlertMinBaseLbl").textContent = `Current base ≥ (${u})`;
+  }
+
+  function syncAlertFieldsVisibility() {
+    const on = document.getElementById("placeAlertEnabled").checked;
+    document.getElementById("placeAlertFields").classList.toggle("hidden", !on);
+  }
+
+  function openPlaceModal(existing = null, prefillCoords = null, { replaceHistory = false } = {}) {
+    const backdrop = document.getElementById("placeBackdrop");
+    const wasOpen = backdrop.classList.contains("open");
+    const isEdit = Boolean(existing);
+    const rule = normalizeAlertRule(existing?.alert);
+    document.getElementById("placeModalTitle").textContent = isEdit ? "Edit Place" : "Add Place";
+    document.getElementById("placeId").value = isEdit ? existing.id : "";
+    document.getElementById("placeName").value = isEdit ? existing.name : "";
+    document.getElementById("placeNote").value = isEdit ? (existing.note || "") : "";
+    document.getElementById("placeLat").value = isEdit ? existing.lat.toFixed(4) : (prefillCoords ? prefillCoords.lat.toFixed(4) : "");
+    document.getElementById("placeLon").value = isEdit ? existing.lon.toFixed(4) : (prefillCoords ? prefillCoords.lon.toFixed(4) : "");
+    document.getElementById("placeWebcam").setCustomValidity("");
+    document.getElementById("placeWebcam").value = isEdit ? (existing.webcamUrl || "") : "";
+    document.getElementById("placeAlertEnabled").checked = rule.enabled;
+    syncAlertFieldLabels();
+    document.getElementById("placeAlertSnow48").value = isImp() ? rule.minSnow48In : Number((rule.minSnow48In * 2.54).toFixed(1));
+    document.getElementById("placeAlertMinBase").value = isImp() ? rule.minBaseIn : Number((rule.minBaseIn * 2.54).toFixed(1));
+    document.getElementById("placeAlertBaseSrc").value = rule.baseSource;
+    document.getElementById("placeAlertCooldown").value = String(rule.cooldownHours);
+    syncAlertFieldsVisibility();
+    document.getElementById("deletePlaceBtn").classList.toggle("hidden", !isEdit);
+    backdrop.classList.add("open");
+    if (!wasOpen) pushOverlayHistory("place", { replace: replaceHistory });
+    document.getElementById("placeName").focus();
+  }
+
+  function closePlaceModal({ fromPop = false } = {}) {
+    const backdrop = document.getElementById("placeBackdrop");
+    const wasOpen = backdrop.classList.contains("open");
+    backdrop.classList.remove("open");
+    if (wasOpen && !fromPop) popOverlayHistory();
+  }
+
+  // Alerts modal
+  function updateAlertsBadge() {
+    const badge = document.getElementById("alertsCount");
+    if (!badge) return;
+    const evals = state.places.map(p => evaluateAlertRule(p, state.dataById[p.id]));
+    const enabledCount = evals.filter(e => e.enabled).length;
+    const triggeredCount = evals.filter(e => e.triggered).length;
+    badge.classList.toggle("hidden", enabledCount === 0);
+    badge.classList.toggle("is-triggered", triggeredCount > 0);
+    badge.textContent = triggeredCount > 0 ? `${triggeredCount}!` : String(enabledCount);
+  }
+
+  async function refreshAlertStatus() {
+    if (!nativeBridge || typeof nativeBridge.getAlertStatus !== "function") return;
+    try {
+      state.alertStatus = await nativeBridge.getAlertStatus();
+    } catch (err) {
+      console.warn("getAlertStatus failed:", err);
+    }
+  }
+
+  function renderAlertsModal() {
+    const body = document.getElementById("alertsBody");
+    const isNative = Boolean(nativeBridge);
+    const st = state.alertStatus;
+    const permText = !isNative
+      ? "Web mode (saves with pins)"
+      : st?.notificationPermission === "granted"
+        ? "Granted"
+        : st?.notificationPermission === "denied"
+          ? "Blocked — enable in Android Settings"
+          : "Not requested yet";
+    const lastRunText = st?.lastCheckTs
+      ? new Date(st.lastCheckTs).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+      : "Never yet";
+
+    const optedIn = state.places.filter(p => normalizeAlertRule(p.alert).enabled);
+    const optedOut = state.places.filter(p => !normalizeAlertRule(p.alert).enabled);
+
+    const statusControls = isNative
+      ? `<div class="controls">
+          ${st?.notificationPermission !== "granted" ? `<button type="button" class="btn btn-primary btn-sm" id="grantNotifBtn">Enable Notifications</button>` : ""}
+          <button type="button" class="btn btn-sm" id="checkAlertsNowBtn">Check Alerts Now</button>
+          <button type="button" class="btn btn-sm" id="testAlertBtn">Send Test Alert</button>
+        </div>`
+      : `<div class="meta-line">Background Android notifications run automatically every 3 hours in the SnowBase Android app. Rules configured here are preserved in <strong>Export / Import Pins</strong>.</div>`;
+
+    const optedInRows = optedIn.length
+      ? optedIn.map(p => {
+          const al = evaluateAlertRule(p, state.dataById[p.id]);
+          return `<div class="alert-row${al.triggered ? " is-triggered" : ""}">
+            <div>
+              <div class="alert-row-title">${esc(p.name)} <span class="pill ${al.triggered ? "pill-alert" : "pill-alert-idle"}">${esc(al.statusText)}</span></div>
+              <div class="meta-line">Rule: 48h &gt; ${esc(depthFromIn(al.rule.minSnow48In, 1))} &amp; base &ge; ${esc(depthFromIn(al.rule.minBaseIn, 1))} (${esc(BASE_SOURCE_LABELS[al.rule.baseSource])}) · Cooldown ${al.rule.cooldownHours}h</div>
+              <div class="meta-line">Now: Base ${esc(depthFromIn(al.baseIn, 1))} (${esc(al.baseSourceLabel)}) · 48h ${esc(depthFromIn(al.snow48In, 1))}${al.rainRisk48 ? " · ⚠ Rain risk" : ""}</div>
+            </div>
+            <button type="button" class="btn btn-sm" data-edit-alert="${esc(p.id)}">Edit</button>
+          </div>`;
+        }).join("")
+      : `<div class="meta-line" style="padding:8px 0;">No sites have alerts enabled yet. Tap <strong>Enable</strong> on any site below (or edit any pin).</div>`;
+
+    const quickAddRows = optedOut.map(p => `<button type="button" class="btn btn-sm" data-enable-alert="${esc(p.id)}">+ ${esc(p.name)}</button>`).join("");
+
+    const historyRows = (st?.history && st.history.length)
+      ? `<div class="alert-list">${st.history.slice(0, 6).map(h => `
+          <div class="alert-row">
+            <div>
+              <div class="alert-row-title">${esc(h.title || h.placeName || "Alert")}</div>
+              <div class="meta-line">${esc(h.body || "")}</div>
+            </div>
+            <div class="meta-line">${h.ts ? esc(new Date(h.ts).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })) : ""}</div>
+          </div>`).join("")}</div>`
+      : "";
+
+    body.innerHTML = `
+      <div class="alert-status-card">
+        <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px;">
+          <div>
+            <div class="kpi-label">Background Checker</div>
+            <div class="meta-line" style="color:var(--text); margin-top:2px;">Notifications: <strong>${esc(permText)}</strong> · Last check: <strong>${esc(lastRunText)}</strong></div>
+            ${st?.lastCheckSummary ? `<div class="meta-line" style="margin-top:2px;">${esc(st.lastCheckSummary)}</div>` : ""}
+          </div>
+          <span class="pill ${isNative ? "pill-fresh" : "pill-muted"}">${isNative ? "Android Native" : "Web Browser"}</span>
+        </div>
+        ${statusControls}
+      </div>
+
+      <div>
+        <h3 style="font-size:1.15rem; margin-bottom:8px;">Opted-In Sites (${optedIn.length})</h3>
+        <div class="alert-list">${optedInRows}</div>
+      </div>
+
+      ${optedOut.length ? `
+      <div>
+        <h3 style="font-size:1.15rem; margin-bottom:8px;">Quick Enable (6" / 6" default)</h3>
+        <div class="links-row">${quickAddRows}</div>
+      </div>` : ""}
+
+      ${historyRows ? `<div><h3 style="font-size:1.15rem; margin-bottom:8px;">Recent Alerts</h3>${historyRows}</div>` : ""}
+    `;
+
+    body.querySelectorAll("[data-edit-alert]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const p = state.places.find(x => x.id === btn.dataset.editAlert);
+        if (p) { closeAlertsModal({ fromPop: true }); openPlaceModal(p, null, { replaceHistory: true }); }
+      });
+    });
+    body.querySelectorAll("[data-enable-alert]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const p = state.places.find(x => x.id === btn.dataset.enableAlert);
+        if (!p) return;
+        p.alert = { ...DEFAULT_ALERT_RULE, enabled: true };
+        savePlaces();
+        renderAll();
+        renderAlertsModal();
+      });
+    });
+
+    const grantBtn = document.getElementById("grantNotifBtn");
+    if (grantBtn && nativeBridge) {
+      grantBtn.addEventListener("click", async () => {
+        await nativeBridge.requestNotificationPermission().catch(() => {});
+        await refreshAlertStatus();
+        renderAlertsModal();
+      });
+    }
+    const checkBtn = document.getElementById("checkAlertsNowBtn");
+    if (checkBtn && nativeBridge) {
+      checkBtn.addEventListener("click", async () => {
+        checkBtn.disabled = true;
+        checkBtn.textContent = "Checking…";
+        try {
+          await nativeBridge.checkAlertsNow({ ignoreCooldown: false });
+          await refreshAlertStatus();
+        } catch (err) {
+          setNotice(`Alert check failed: ${err.message || err}`);
+        } finally {
+          renderAlertsModal();
+        }
+      });
+    }
+    const testBtn = document.getElementById("testAlertBtn");
+    if (testBtn && nativeBridge) {
+      testBtn.addEventListener("click", async () => {
+        try {
+          await nativeBridge.requestNotificationPermission().catch(() => {});
+          await nativeBridge.sendTestAlert();
+          await refreshAlertStatus();
+        } catch (err) {
+          setNotice(`Could not send test alert: ${err.message || err}`);
+        } finally {
+          renderAlertsModal();
+        }
+      });
+    }
+  }
+
+  async function openAlertsModal() {
+    await refreshAlertStatus();
+    renderAlertsModal();
+    const backdrop = document.getElementById("alertsBackdrop");
+    const wasOpen = backdrop.classList.contains("open");
+    backdrop.classList.add("open");
+    if (!wasOpen) pushOverlayHistory("alerts");
+  }
+
+  function closeAlertsModal({ fromPop = false } = {}) {
+    const backdrop = document.getElementById("alertsBackdrop");
+    const wasOpen = backdrop.classList.contains("open");
+    backdrop.classList.remove("open");
+    if (wasOpen && !fromPop) popOverlayHistory();
+  }
+
+  // Fullscreen / pop-out map
+  function setMapFullscreen(enable, { fromPop = false } = {}) {
+    const card = document.getElementById("mapCard");
+    const btn = document.getElementById("expandMapBtn");
+    if (!card || !btn) return;
+    const next = Boolean(enable);
+    if (next === state.mapFullscreen) return;
+
+    state.mapFullscreen = next;
+    card.classList.toggle("is-fullscreen", next);
+    document.body.classList.toggle("map-fullscreen-open", next);
+    btn.textContent = next ? "✕ Exit Full Screen" : "⛶ Expand";
+    btn.setAttribute("aria-pressed", String(next));
+    btn.setAttribute("aria-label", next ? "Exit full screen map" : "Expand map full screen");
+
+    if (next) {
+      pushOverlayHistory("map");
+    } else if (!fromPop) {
+      popOverlayHistory();
+    }
+
+    if (state.map) {
+      setTimeout(() => {
+        state.map.invalidateSize();
+        if (typeof state.updateSnodasOverlay === "function") state.updateSnodasOverlay();
+      }, 60);
+    }
+  }
+
+  // Map
+  function initMap() {
+    if (!window.L) return;
+    const map = L.map("map", { scrollWheelZoom: false }).setView([42.68, -77.55], 7);
+    state.map = map;
+
+    const makeDarkFallback = () => L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
+      attribution: 'Tiles courtesy of the <a href="https://usgs.gov/" target="_blank" rel="noopener">U.S. Geological Survey</a>',
+      className: "dark-raster-tiles",
+      maxZoom: 16
+    });
+
+    const hasWebGL = () => {
+      try {
+        const c = document.createElement("canvas");
+        return !!(window.WebGLRenderingContext && (c.getContext("webgl") || c.getContext("experimental-webgl")));
+      } catch {
+        return false;
+      }
+    };
+
+    const addDarkBase = () => {
+      if (typeof L.maplibreGL === "function" && hasWebGL()) {
+        try {
+          const gl = L.maplibreGL({
+            style: "https://tiles.openfreemap.org/styles/dark",
+            interactive: false,
+            pane: "tilePane",
+            attribution: '<a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">&copy; OpenStreetMap contributors</a>'
+          });
+          gl.addTo(map);
+          return gl;
+        } catch (err) {
+          console.warn("MapLibre dark layer unavailable, falling back to USGS Topo (dark filter):", err);
+        }
+      }
+      const fb = makeDarkFallback();
+      fb.addTo(map);
+      return fb;
+    };
+
+    state.addDarkBase = addDarkBase;
+    state.baseLayers.dark = addDarkBase();
+
+    state.baseLayers.topo = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
+      attribution: 'Tiles courtesy of the <a href="https://usgs.gov/" target="_blank" rel="noopener">U.S. Geological Survey</a>',
+      maxZoom: 16
+    });
+
+    state.markersLayer = L.layerGroup().addTo(map);
+
+    let overlayTimer = null;
+    const updateSnodasOverlay = () => {
+      const enabled = document.getElementById("toggleSnodas").checked;
+      if (state.snodasOverlay) {
+        map.removeLayer(state.snodasOverlay);
+        state.snodasOverlay = null;
+      }
+      if (!enabled) return;
+      const b = map.getBounds();
+      const size = map.getSize();
+      const w = Math.min(1200, Math.max(256, Math.round(size.x)));
+      const h = Math.min(1200, Math.max(256, Math.round(size.y)));
+      const bbox = `${b.getWest().toFixed(4)},${b.getSouth().toFixed(4)},${b.getEast().toFixed(4)},${b.getNorth().toFixed(4)}`;
+      const url = `${NOAA_BASE}/export?bbox=${bbox}&bboxSR=4326&imageSR=3857&size=${w},${h}&format=png32&transparent=true&layers=show:0&f=image`;
+      state.snodasOverlay = L.imageOverlay(url, b, { opacity: 0.52, interactive: false }).addTo(map);
+    };
+    state.updateSnodasOverlay = updateSnodasOverlay;
+
+    const updateRadarOverlay = () => {
+      const enabled = document.getElementById("toggleRadar").checked;
+      if (state.radarOverlay) {
+        map.removeLayer(state.radarOverlay);
+        state.radarOverlay = null;
+      }
+      if (!enabled) return;
+      state.radarOverlay = L.tileLayer(NEXRAD_TILE_URL, {
+        opacity: 0.58,
+        maxNativeZoom: 12,
+        maxZoom: 16,
+        attribution: '<a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM NEXRAD</a>'
+      }).addTo(map);
+    };
+
+    map.on("moveend", () => {
+      clearTimeout(overlayTimer);
+      overlayTimer = setTimeout(updateSnodasOverlay, 220);
+    });
+    document.getElementById("toggleSnodas").addEventListener("change", updateSnodasOverlay);
+    document.getElementById("toggleRadar").addEventListener("change", updateRadarOverlay);
+    updateSnodasOverlay();
+
+    // Click anywhere to probe depth + 10-day snow
+    map.on("click", async (e) => {
+      const { lat, lng } = e.latlng;
+      if (state.probeMarker) map.removeLayer(state.probeMarker);
+      state.probeMarker = L.circleMarker([lat, lng], {
+        radius: 7, color: "#fff", weight: 2, fillColor: "#f5a623", fillOpacity: 0.9
+      }).addTo(map);
+
+      const popup = L.popup({ closeButton: true })
+        .setLatLng([lat, lng])
+        .setContent(`<div style="min-width:190px;"><strong>${lat.toFixed(4)}, ${lng.toFixed(4)}</strong><div class="meta-line" style="margin-top:4px;">Fetching depth &amp; 10-day snow…</div></div>`)
+        .openOn(map);
+
+      try {
+        const [omArr, sn] = await Promise.all([
+          fetchOpenMeteoBatch([{ lat, lon: lng }], state.prefs.model),
+          fetchSnodasPoint(lat, lng).catch(() => getCachedSnodas(lat, lng, { allowStale: true }) || { depthM: null, sweMm: null })
+        ]);
+        const om = processOmPayload(omArr[0], state.prefs.model);
+        const wrap = document.createElement("div");
+        wrap.style.minWidth = "205px";
+        wrap.innerHTML = `
+          <div style="font-weight:700; font-size:13px;">${lat.toFixed(4)}, ${lng.toFixed(4)}</div>
+          <div class="meta-line" style="margin-bottom:6px;">Elev: ${esc(elevFromM(om.elevM))}</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px; font-size:12px;">
+            <div><span class="meta-line">SNODAS Base</span><br><strong>${esc(depthFromM(sn?.depthM))}</strong></div>
+            <div><span class="meta-line">OM Base</span><br><strong>${esc(depthFromM(om.current.snowDepthM))}</strong></div>
+            <div><span class="meta-line">10-Day Snow</span><br><strong style="color:#7ec8f2">${esc(snowFromCm(om.totalSnow10Cm))}</strong></div>
+            <div><span class="meta-line">Day-10 Base</span><br><strong>${esc(depthFromM(om.endDepthM))}</strong></div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" style="width:100%; justify-content:center;" data-save-pin="1">+ Save This Spot</button>
+        `;
+        wrap.querySelector("[data-save-pin]").addEventListener("click", () => {
+          map.closePopup();
+          openPlaceModal(null, { lat, lon: lng });
+        });
+        popup.setContent(wrap);
+      } catch (err) {
+        popup.setContent(`<div class="meta-line">Could not load data: ${esc(err.message)}</div>`);
+      }
+    });
+
+    renderMapMarkers();
+  }
+
+  function renderMapMarkers() {
+    if (!state.map || !state.markersLayer) return;
+    state.markersLayer.clearLayers();
+    const bounds = [];
+
+    // Color scale calibrated from 0 to 20+ in (0.508 m)
+    const colorForDepthM = (m) => {
+      if (m == null) return "#98aec0";
+      if (m >= 0.508) return "#c80032"; // 20+ in
+      if (m >= 0.356) return "#ff6a00"; // 14+ in
+      if (m >= 0.254) return "#fede00"; // 10+ in
+      if (m >= 0.127) return "#4de0b2"; // 5+ in
+      if (m >= 0.025) return "#7ec8f2"; // 1+ in
+      return "#5e7487";
+    };
+
+    state.places.forEach(p => {
+      const d = state.dataById[p.id];
+      const primaryDepth = d?.snodas?.depthM != null ? d.snodas.depthM : d?.om?.current?.snowDepthM;
+      const marker = L.circleMarker([p.lat, p.lon], {
+        radius: 8, color: "#0c141b", weight: 2, fillColor: colorForDepthM(primaryDepth), fillOpacity: 0.95
+      }).addTo(state.markersLayer);
+
+      const labelTxt = d ? `${p.name} · ${depthFromM(primaryDepth, 1)}` : p.name;
+      marker.bindTooltip(labelTxt, { permanent: true, direction: "top", offset: [0, -8], className: "pin-label" });
+      marker.on("click", () => openDetail(p.id));
+      bounds.push([p.lat, p.lon]);
+    });
+
+    if (bounds.length && !state.hasFitBounds) {
+      state.map.fitBounds(bounds, { padding: [36, 36], maxZoom: 9 });
+      state.hasFitBounds = true;
+    }
+  }
+
+  function renderAll() {
+    document.getElementById("unitImp").classList.toggle("active", isImp());
+    document.getElementById("unitMet").classList.toggle("active", !isImp());
+    document.getElementById("viewCards").classList.toggle("active", state.prefs.view === "cards");
+    document.getElementById("viewTable").classList.toggle("active", state.prefs.view === "table");
+    document.getElementById("modelSelect").value = state.prefs.model;
+    document.getElementById("sortSelect").value = state.prefs.sort;
+    document.getElementById("rampMax").textContent = isImp() ? "20+ in" : "50+ cm";
+
+    const cacheBadge = document.getElementById("cacheBadge");
+    if (cacheBadge) {
+      if (state.omCachedTs) {
+        cacheBadge.classList.remove("hidden");
+        cacheBadge.textContent = `Cached ${U.fmtAge(state.omCachedTs)}`;
+      } else if (state.snodasStaleCount > 0) {
+        cacheBadge.classList.remove("hidden");
+        cacheBadge.textContent = `SNODAS stale (${state.snodasStaleCount})`;
+      } else {
+        cacheBadge.classList.add("hidden");
+        cacheBadge.textContent = "";
+      }
+    }
+
+    if (state.lastUpdated) {
+      const prefix = state.omCachedTs ? "Offline cache from" : "Updated";
+      document.getElementById("updatedMeta").textContent =
+        `${prefix} ${state.lastUpdated.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} · ${state.places.length} saved spots · Model: ${MODEL_META[state.prefs.model]?.label || state.prefs.model}`;
+    }
+
+    renderNwsBanner();
+    renderKpis();
+    renderPlaces();
+    renderMapMarkers();
+    updateAlertsBadge();
+  }
+
+  // Wire events
+  document.getElementById("unitImp").addEventListener("click", () => {
+    state.prefs.unit = "imp"; savePrefs(); renderAll();
+    if (state.openDetailId) openDetail(state.openDetailId, true);
+  });
+  document.getElementById("unitMet").addEventListener("click", () => {
+    state.prefs.unit = "met"; savePrefs(); renderAll();
+    if (state.openDetailId) openDetail(state.openDetailId, true);
+  });
+  document.getElementById("viewCards").addEventListener("click", () => { state.prefs.view = "cards"; savePrefs(); renderAll(); });
+  document.getElementById("viewTable").addEventListener("click", () => { state.prefs.view = "table"; savePrefs(); renderAll(); });
+
+  document.getElementById("sortSelect").addEventListener("change", async (e) => {
+    state.prefs.sort = e.target.value;
+    savePrefs();
+    renderPlaces();
+    if (e.target.value === "dist_asc") {
+      const stale = !state.userLocation || (Date.now() - (state.userLocation.ts || 0)) > GPS_MAX_AGE_MS;
+      if (stale) {
+        await requestUserLocation().catch(() => {});
+      }
+    }
+  });
+
+  document.getElementById("modelSelect").addEventListener("change", (e) => {
+    state.prefs.model = e.target.value;
+    savePrefs();
+    refreshAll({ skipSnodas: true });
+  });
+  document.getElementById("alertsBtn").addEventListener("click", openAlertsModal);
+  document.getElementById("closeAlertsBtn").addEventListener("click", () => closeAlertsModal());
+  document.getElementById("alertsBackdrop").addEventListener("click", (e) => { if (e.target.id === "alertsBackdrop") closeAlertsModal(); });
+  document.getElementById("placeAlertEnabled").addEventListener("change", syncAlertFieldsVisibility);
+  document.getElementById("refreshBtn").addEventListener("click", () => refreshAll({ forceSnodas: true }));
+  document.getElementById("addPlaceBtn").addEventListener("click", () => openPlaceModal(null));
+  document.getElementById("expandMapBtn").addEventListener("click", () => setMapFullscreen(!state.mapFullscreen));
+
+  document.querySelectorAll("th[data-sort]").forEach(th => {
+    th.addEventListener("click", async () => {
+      state.prefs.sort = th.dataset.sort;
+      savePrefs();
+      renderAll();
+      if (th.dataset.sort === "dist_asc" && (!state.userLocation || (Date.now() - (state.userLocation.ts || 0)) > GPS_MAX_AGE_MS)) {
+        await requestUserLocation().catch(() => {});
+      }
+    });
+  });
+
+  document.getElementById("baseDark").addEventListener("click", () => {
+    if (!state.map) return;
+    if (state.baseLayers.topo && state.map.hasLayer(state.baseLayers.topo)) state.map.removeLayer(state.baseLayers.topo);
+    if (state.baseLayers.dark && state.map.hasLayer(state.baseLayers.dark)) return;
+    state.baseLayers.dark = state.addDarkBase();
+    document.getElementById("baseDark").classList.add("active");
+    document.getElementById("baseTopo").classList.remove("active");
+  });
+  document.getElementById("baseTopo").addEventListener("click", () => {
+    if (!state.map) return;
+    if (state.baseLayers.dark && state.map.hasLayer(state.baseLayers.dark)) state.map.removeLayer(state.baseLayers.dark);
+    if (!state.map.hasLayer(state.baseLayers.topo)) state.baseLayers.topo.addTo(state.map);
+    document.getElementById("baseTopo").classList.add("active");
+    document.getElementById("baseDark").classList.remove("active");
+  });
+
+  document.getElementById("closeDetailBtn").addEventListener("click", () => closeDetail());
+  document.getElementById("detailBackdrop").addEventListener("click", (e) => { if (e.target.id === "detailBackdrop") closeDetail(); });
+  document.getElementById("editFromDetailBtn").addEventListener("click", () => {
+    const p = state.places.find(x => x.id === state.openDetailId);
+    if (p) openPlaceModal(p);
+  });
+
+  document.getElementById("closePlaceBtn").addEventListener("click", () => closePlaceModal());
+  document.getElementById("cancelPlaceBtn").addEventListener("click", () => closePlaceModal());
+  document.getElementById("placeBackdrop").addEventListener("click", (e) => { if (e.target.id === "placeBackdrop") closePlaceModal(); });
+
+  document.getElementById("placeWebcam").addEventListener("input", (e) => e.target.setCustomValidity(""));
+  document.getElementById("placeForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const id = document.getElementById("placeId").value.trim();
+    const name = document.getElementById("placeName").value.trim();
+    const note = document.getElementById("placeNote").value.trim();
+    const lat = parseFloat(document.getElementById("placeLat").value);
+    const lon = parseFloat(document.getElementById("placeLon").value);
+    const rawWebcam = document.getElementById("placeWebcam").value.trim();
+    const webcamInput = document.getElementById("placeWebcam");
+    const webcamUrl = rawWebcam ? safeHttpUrl(rawWebcam) : null;
+    if (rawWebcam && !webcamUrl) {
+      webcamInput.setCustomValidity("Please enter a valid http:// or https:// URL.");
+      webcamInput.reportValidity();
+      return;
+    }
+    webcamInput.setCustomValidity("");
+    if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+
+    const rawSnow48 = parseFloat(document.getElementById("placeAlertSnow48").value);
+    const rawMinBase = parseFloat(document.getElementById("placeAlertMinBase").value);
+    const alertEnabled = document.getElementById("placeAlertEnabled").checked;
+    const alertRule = normalizeAlertRule({
+      enabled: alertEnabled,
+      minSnow48In: isImp() ? rawSnow48 : (Number.isFinite(rawSnow48) ? rawSnow48 / 2.54 : 6),
+      minBaseIn: isImp() ? rawMinBase : (Number.isFinite(rawMinBase) ? rawMinBase / 2.54 : 6),
+      baseSource: document.getElementById("placeAlertBaseSrc").value,
+      cooldownHours: parseInt(document.getElementById("placeAlertCooldown").value, 10)
+    });
+
+    if (id) {
+      const idx = state.places.findIndex(p => p.id === id);
+      if (idx >= 0) {
+        const prev = state.places[idx];
+        const next = { ...prev, id, name, note, lat, lon, alert: alertRule };
+        if (webcamUrl) next.webcamUrl = webcamUrl;
+        else delete next.webcamUrl;
+        state.places[idx] = next;
+      }
+    } else {
+      const entry = { id: slugify(name), name, note, lat, lon, alert: alertRule };
+      if (webcamUrl) entry.webcamUrl = webcamUrl;
+      state.places.push(entry);
+    }
+    savePlaces();
+    if (alertRule.enabled && nativeBridge && typeof nativeBridge.requestNotificationPermission === "function") {
+      nativeBridge.requestNotificationPermission().catch(() => {});
+    }
+    closePlaceModal();
+    state.hasFitBounds = false;
+    await refreshAll();
+  });
+
+  document.getElementById("deletePlaceBtn").addEventListener("click", () => {
+    const id = document.getElementById("placeId").value;
+    if (!id) return;
+    state.places = state.places.filter(p => p.id !== id);
+    delete state.dataById[id];
+    savePlaces();
+    const openCount = (document.getElementById("placeBackdrop").classList.contains("open") ? 1 : 0)
+      + (document.getElementById("detailBackdrop").classList.contains("open") ? 1 : 0);
+    closePlaceModal({ fromPop: true });
+    closeDetail({ fromPop: true });
+    if (openCount > 0) popOverlayHistory(openCount);
+    state.hasFitBounds = false;
+    renderAll();
+  });
+
+  document.getElementById("exportBtn").addEventListener("click", () => {
+    const blob = new Blob([JSON.stringify(state.places, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "snowbase-places.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  });
+
+  document.getElementById("importInput").addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!Array.isArray(parsed)) throw new Error("Expected a JSON array of places.");
+      const clean = parsed.filter(p => p && typeof p.name === "string" && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon)))
+        .map(p => {
+          const entry = { id: p.id || slugify(p.name), name: p.name.trim(), note: p.note || "", lat: Number(p.lat), lon: Number(p.lon) };
+          if (p.reportKey && RESORT_SOURCES[p.reportKey]) entry.reportKey = p.reportKey;
+          const wc = safeHttpUrl(p.webcamUrl);
+          if (wc) entry.webcamUrl = wc;
+          if (p.alert && typeof p.alert === "object") entry.alert = normalizeAlertRule(p.alert);
+          return entry;
+        });
+      if (!clean.length) throw new Error("No valid places found.");
+      state.places = clean;
+      savePlaces();
+      state.hasFitBounds = false;
+      await refreshAll();
+    } catch (err) {
+      setNotice(`Import failed: ${err.message}`);
+    } finally {
+      e.target.value = "";
+    }
+  });
+
+  document.getElementById("resetBtn").addEventListener("click", async () => {
+    state.places = DEFAULT_PLACES.map(p => ({ ...p }));
+    savePlaces();
+    state.hasFitBounds = false;
+    await refreshAll();
+  });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      if (document.getElementById("placeBackdrop").classList.contains("open")) closePlaceModal();
+      else if (document.getElementById("alertsBackdrop").classList.contains("open")) closeAlertsModal();
+      else if (document.getElementById("detailBackdrop").classList.contains("open")) closeDetail();
+      else if (state.mapFullscreen) setMapFullscreen(false);
+    }
+  });
+
+  // Boot — hydrate from Android SharedPreferences when running inside Capacitor
+  async function boot() {
+    if (nativeBridge && typeof nativeBridge.loadState === "function") {
+      try {
+        const st = await nativeBridge.loadState();
+        if (Array.isArray(st?.places) && st.places.length > 0) {
+          state.places = st.places;
+          writeJsonStorage(STORAGE_KEY, state.places);
+        } else {
+          await nativeBridge.savePlaces({ places: state.places }).catch(() => {});
+        }
+        if (st?.prefs && typeof st.prefs === "object") {
+          state.prefs = { unit: "imp", model: "best_match", view: "cards", sort: "custom", ...st.prefs };
+          if (!MODEL_META[state.prefs.model]) state.prefs.model = "best_match";
+          writeJsonStorage(PREFS_KEY, state.prefs);
+        } else {
+          await nativeBridge.savePrefs({ prefs: state.prefs }).catch(() => {});
+        }
+        if (st?.alertStatus) state.alertStatus = st.alertStatus;
+      } catch (err) {
+        console.warn("Native loadState failed, using localStorage:", err);
+      }
+    }
+    renderAll();
+    if (state.prefs.sort === "dist_asc" && (!state.userLocation || (Date.now() - (state.userLocation.ts || 0)) > GPS_MAX_AGE_MS)) {
+      requestUserLocation({ silent: true }).catch(() => {});
+    }
+    refreshAll();
+    try {
+      initMap();
+    } catch (err) {
+      console.warn("Map failed to initialize:", err);
+    }
+  }
+
+  boot();
+})();

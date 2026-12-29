@@ -6,6 +6,8 @@ on:
     paths:
       - "index.html"
       - "manifest.webmanifest"
+      - "js/**"
+      - "tests/**"
       - "package.json"
       - "package-lock.json"
       - "capacitor.config.json"
@@ -41,6 +43,9 @@ jobs:
 
       - name: Install JS dependencies
         run: npm ci
+
+      - name: Run JS unit tests
+        run: npm test
 
       - name: Sync web assets into Android project
         run: |

@@ -11,11 +11,14 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -32,6 +35,11 @@ public final class AlertEvaluator {
             "https://www.bristolmountain.com/wp-json/wp/v2/pages/104";
     private static final String HOLIDAY_VALLEY_URL =
             "https://www.holidayvalley.com/snow-report/";
+    private static final String[] ENSEMBLE_MODELS = {
+            "gfs_seamless", "ecmwf_ifs025", "icon_seamless", "gem_seamless"
+    };
+    private static final String ENSEMBLE_MODELS_PARAM =
+            "gfs_seamless,ecmwf_ifs025,icon_seamless,gem_seamless";
     private static final int MAX_BODY_BYTES = 2 * 1024 * 1024;
 
     private static final Pattern NUMBER_PATTERN = Pattern.compile("\\d+(?:\\.\\d+)?");
@@ -128,6 +136,7 @@ public final class AlertEvaluator {
         }
 
         // Batch Open-Meteo call for all opted-in places
+        boolean isEnsemble = "ensemble".equalsIgnoreCase(model);
         JSONArray omBatch = fetchOpenMeteoBatch(optedIn, model);
         Map<String, Double> resortCache = new HashMap<>();
         JSONObject cooldowns = AlertStore.loadCooldowns(ctx);
@@ -168,30 +177,47 @@ public final class AlertEvaluator {
 
                 JSONObject daily = omRaw.optJSONObject("daily");
                 JSONObject hourly = omRaw.optJSONObject("hourly");
-                if (daily != null) {
-                    JSONArray sfArr = daily.optJSONArray("snowfall_sum");
-                    JSONArray prArr = daily.optJSONArray("precipitation_sum");
-                    JSONArray txArr = daily.optJSONArray("temperature_2m_max");
-                    JSONArray dTimes = daily.optJSONArray("time");
-                    double sumCm = 0.0;
-                    boolean sawAny = false;
-                    int dayLimit = sfArr != null ? Math.min(2, sfArr.length()) : 0;
-                    for (int d = 0; d < dayLimit; d++) {
-                        double sf = sfArr.optDouble(d, Double.NaN);
-                        if (Double.isFinite(sf)) {
-                            sumCm += sf;
-                            sawAny = true;
+                if (isEnsemble) {
+                    if (omDepthIn == null && hourly != null) {
+                        int curIdx = findCurrentHourIndex(hourly, cur, omRaw.optDouble("utc_offset_seconds", Double.NaN));
+                        List<Double> depthValsM = new ArrayList<>(ENSEMBLE_MODELS.length);
+                        for (String m : ENSEMBLE_MODELS) {
+                            JSONArray sdArr = hourly.optJSONArray("snow_depth_" + m);
+                            if (sdArr != null && curIdx >= 0 && curIdx < sdArr.length() && !sdArr.isNull(curIdx)) {
+                                double sdM = sdArr.optDouble(curIdx, Double.NaN);
+                                if (Double.isFinite(sdM)) depthValsM.add(sdM);
+                            }
                         }
-                        double pr = (prArr != null && d < prArr.length()) ? prArr.optDouble(d, 0.0) : 0.0;
-                        double txVal = (txArr != null && d < txArr.length()) ? txArr.optDouble(d, Double.NaN) : Double.NaN;
-                        Double tMaxC = Double.isFinite(txVal) ? txVal : null;
-                        String dayIso = (dTimes != null && d < dTimes.length()) ? dTimes.optString(d, "") : "";
-                        Double avgFreezeM = computeAvgFreezeForDate(hourly, dayIso);
-                        if (AlertRuleLogic.isRainRiskDay(Double.isFinite(sf) ? sf : 0.0, Double.isFinite(pr) ? pr : 0.0, tMaxC, elevM, avgFreezeM)) {
-                            rainRisk48 = true;
+                        Double medDepthM = AlertRuleLogic.median(depthValsM);
+                        if (medDepthM != null) omDepthIn = medDepthM * AlertRuleLogic.METERS_TO_INCHES;
+                    }
+
+                    if (daily != null) {
+                        List<Double> memberSnowCm = new ArrayList<>(ENSEMBLE_MODELS.length);
+                        int rainVotes = 0;
+                        int memberCount = 0;
+                        for (String m : ENSEMBLE_MODELS) {
+                            Model48Eval member = evaluateDaily48(daily, hourly, elevM, "_" + m);
+                            if (member.sawAny) {
+                                memberSnowCm.add(member.snowCm);
+                                if (member.rainRisk48) rainVotes++;
+                                memberCount++;
+                            }
+                        }
+                        if (memberCount > 0) {
+                            Double medSnowCm = AlertRuleLogic.median(memberSnowCm);
+                            if (medSnowCm != null) snow48In = medSnowCm * AlertRuleLogic.CM_TO_INCHES;
+                            rainRisk48 = rainVotes >= (memberCount + 1) / 2;
+                        } else {
+                            Model48Eval single = evaluateDaily48(daily, hourly, elevM, "");
+                            if (single.sawAny) snow48In = single.snowCm * AlertRuleLogic.CM_TO_INCHES;
+                            rainRisk48 = single.rainRisk48;
                         }
                     }
-                    if (sawAny) snow48In = sumCm * AlertRuleLogic.CM_TO_INCHES;
+                } else if (daily != null) {
+                    Model48Eval single = evaluateDaily48(daily, hourly, elevM, "");
+                    if (single.sawAny) snow48In = single.snowCm * AlertRuleLogic.CM_TO_INCHES;
+                    rainRisk48 = single.rainRisk48;
                 }
             }
 
@@ -279,15 +305,19 @@ public final class AlertEvaluator {
             lons.append(String.format(Locale.US, "%.4f", p.optDouble("lon", 0.0)));
         }
 
+        boolean isEnsemble = "ensemble".equalsIgnoreCase(model);
+        String modelsParam = isEnsemble ? ENSEMBLE_MODELS_PARAM : model;
+        String hourlyParam = isEnsemble ? "freezing_level_height,snow_depth" : "freezing_level_height";
+
         String url = "https://api.open-meteo.com/v1/forecast"
                 + "?latitude=" + URLEncoder.encode(lats.toString(), "UTF-8")
                 + "&longitude=" + URLEncoder.encode(lons.toString(), "UTF-8")
                 + "&current=snow_depth"
-                + "&hourly=freezing_level_height"
+                + "&hourly=" + hourlyParam
                 + "&daily=snowfall_sum,precipitation_sum,temperature_2m_max"
                 + "&forecast_days=2"
                 + "&timezone=auto"
-                + "&models=" + URLEncoder.encode(model, "UTF-8");
+                + "&models=" + URLEncoder.encode(modelsParam, "UTF-8");
 
         HttpResult res = httpGet(url, 12000);
         if (res.status < 200 || res.status >= 300) {
@@ -302,10 +332,77 @@ public final class AlertEvaluator {
         return arr;
     }
 
-    private static Double computeAvgFreezeForDate(JSONObject hourly, String dateIso) {
+    private static final class Model48Eval {
+        final double snowCm;
+        final boolean sawAny;
+        final boolean rainRisk48;
+
+        Model48Eval(double snowCm, boolean sawAny, boolean rainRisk48) {
+            this.snowCm = snowCm;
+            this.sawAny = sawAny;
+            this.rainRisk48 = rainRisk48;
+        }
+    }
+
+    private static Model48Eval evaluateDaily48(JSONObject daily, JSONObject hourly, Double elevM, String suffix) {
+        JSONArray sfArr = daily.optJSONArray("snowfall_sum" + suffix);
+        JSONArray prArr = daily.optJSONArray("precipitation_sum" + suffix);
+        JSONArray txArr = daily.optJSONArray("temperature_2m_max" + suffix);
+        JSONArray dTimes = daily.optJSONArray("time");
+        double sumCm = 0.0;
+        boolean sawAny = false;
+        boolean rainRisk48 = false;
+        int dayLimit = sfArr != null ? Math.min(2, sfArr.length()) : 0;
+        for (int d = 0; d < dayLimit; d++) {
+            double sf = sfArr.optDouble(d, Double.NaN);
+            if (Double.isFinite(sf)) {
+                sumCm += sf;
+                sawAny = true;
+            }
+            double pr = (prArr != null && d < prArr.length()) ? prArr.optDouble(d, 0.0) : 0.0;
+            double txVal = (txArr != null && d < txArr.length()) ? txArr.optDouble(d, Double.NaN) : Double.NaN;
+            Double tMaxC = Double.isFinite(txVal) ? txVal : null;
+            String dayIso = (dTimes != null && d < dTimes.length()) ? dTimes.optString(d, "") : "";
+            Double avgFreezeM = computeAvgFreezeForDate(hourly, dayIso, "freezing_level_height" + suffix);
+            if (AlertRuleLogic.isRainRiskDay(Double.isFinite(sf) ? sf : 0.0, Double.isFinite(pr) ? pr : 0.0, tMaxC, elevM, avgFreezeM)) {
+                rainRisk48 = true;
+            }
+        }
+        return new Model48Eval(sumCm, sawAny, rainRisk48);
+    }
+
+    private static int findCurrentHourIndex(JSONObject hourly, JSONObject cur, double utcOffsetSeconds) {
+        JSONArray times = hourly != null ? hourly.optJSONArray("time") : null;
+        if (times == null || times.length() == 0) return 0;
+
+        String targetPrefix = "";
+        String curTime = cur != null ? cur.optString("time", "") : "";
+        if (curTime.length() >= 13) {
+            targetPrefix = curTime.substring(0, 13);
+        } else if (Double.isFinite(utcOffsetSeconds)) {
+            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH", Locale.US);
+            sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
+            targetPrefix = sdf.format(new Date(System.currentTimeMillis() + (long) (utcOffsetSeconds * 1000.0)));
+        }
+
+        if (!targetPrefix.isEmpty()) {
+            int best = -1;
+            for (int i = 0; i < times.length(); i++) {
+                String t = times.optString(i, "");
+                if (t.startsWith(targetPrefix)) return i;
+                if (t.length() >= 13 && t.substring(0, 13).compareTo(targetPrefix) <= 0) {
+                    best = i;
+                }
+            }
+            if (best >= 0) return best;
+        }
+        return 0;
+    }
+
+    private static Double computeAvgFreezeForDate(JSONObject hourly, String dateIso, String fieldName) {
         if (hourly == null || dateIso == null || dateIso.isEmpty()) return null;
         JSONArray times = hourly.optJSONArray("time");
-        JSONArray flArr = hourly.optJSONArray("freezing_level_height");
+        JSONArray flArr = hourly.optJSONArray(fieldName);
         if (times == null || flArr == null) return null;
         double sum = 0.0;
         int count = 0;
