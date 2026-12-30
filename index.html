@@ -1971,7 +1971,11 @@
       background: transparent;
       border: 1px solid var(--md-outline);
       border-radius: 999px;
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
+    .ctrl-group::-webkit-scrollbar { display: none; }
     .seg-btn {
       padding: 6px 13px;
       min-height: 34px;
@@ -2205,6 +2209,33 @@
       transform: translateY(-1px);
     }
     .tour-card-link { color: var(--md-on-surface-variant); }
+    .tour-card-base {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 8px; border-radius: 10px;
+      background: var(--md-surface-low);
+      border: 1px solid var(--border-soft);
+      font-size: 11.5px; font-variant-numeric: tabular-nums;
+      color: var(--md-on-surface-variant);
+    }
+    .tour-card-base-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .tour-card-base-val { color: var(--md-on-surface); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tour-card-base-val .delta-up { color: var(--snow-fresh, #4de0b2); }
+    .tour-card-base-val .delta-down { color: var(--rain, #ef6f6c); }
+    .tour-card-base-meta { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tour-base-spark { flex-shrink: 0; width: 88px; height: 24px; display: block; }
+    .tour-base-kpis {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px;
+    }
+    .tour-base-kpi {
+      background: var(--md-surface-low); border: 1px solid var(--border-soft);
+      border-radius: 12px; padding: 7px 9px;
+    }
+    .tour-base-kpi .k { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .tour-base-kpi .v { font-size: 0.98rem; font-weight: 700; color: var(--md-on-surface); font-variant-numeric: tabular-nums; margin-top: 2px; }
+    .tour-base-kpi .sub { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 1px; }
+    @media (max-width: 640px) {
+      .tour-base-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
     .tour-metric, .tour-sample-box, .tour-context-item {
       background: var(--md-surface-container);
       border: 0;
@@ -2542,9 +2573,10 @@
         </select>
         <select id="toursSort" class="ctrl-select" aria-label="Sort tour routes">
           <option value="relief">Sort: Relief ↓</option>
+          <option value="gps_asc">Sort: Distance (GPS) ↑</option>
           <option value="elev">Sort: Peak Elev ↓</option>
           <option value="slope">Sort: Steepness (p90) ↓</option>
-          <option value="dist">Sort: Distance ↓</option>
+          <option value="dist">Sort: Route Length ↓</option>
           <option value="name">Sort: Name A–Z</option>
         </select>
         <label class="tours-check">
@@ -2583,6 +2615,8 @@
             <button type="button" class="seg-btn active" id="baseTopo" aria-pressed="true">Topo</button>
             <button type="button" class="seg-btn" id="baseOsm" aria-pressed="false">OSM Trails</button>
             <button type="button" class="seg-btn" id="baseDark" aria-pressed="false">Dark</button>
+            <button type="button" class="seg-btn" id="baseSatSummer" aria-pressed="false" title="Summer leaf-on satellite imagery (USGS National Map)">Sat Summer</button>
+            <button type="button" class="seg-btn" id="baseSatWinter" aria-pressed="false" title="Winter snow-covered satellite imagery (NASA GIBS VIIRS, Feb 2, 2026)">Sat Winter</button>
           </div>
           <button type="button" class="btn btn-sm" id="expandMapBtn" aria-label="Expand map full screen" aria-pressed="false">⛶ Expand</button>
         </div>
@@ -2629,7 +2663,7 @@
     <footer class="footer">
       <div>
         Data: <a href="https://www.nohrsc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NOHRSC SNODAS</a> (US public domain), <a href="https://api.weather.gov/" target="_blank" rel="noopener">NWS Active Alerts</a>, <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM NEXRAD &amp; HRRR Simulated Reflectivity</a>, <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (free non-commercial API), &amp; official resort reports (<a href="https://www.bristolmountain.com/conditions/" target="_blank" rel="noopener">Bristol Mountain</a>, <a href="https://www.holidayvalley.com/snow-report/" target="_blank" rel="noopener">Holiday Valley</a>).
-        Maps: <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a> &amp; <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS National Map</a> (free, no API key).
+        Maps: <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS National Map</a>, <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a>, &amp; Esri reference labels (free, no API key).
         Modeled snow depths can differ from local wind-scoured or drifted slopes.
       </div>
       <div class="controls">

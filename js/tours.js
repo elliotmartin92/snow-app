@@ -10,6 +10,82 @@
 
   const NEAR_PLACE_MAX_KM = 25;
   const MULTI_PIXEL_SPAN_KM = 1.0;
+  const COMPASS_8 = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+  const ASPECT_SNOW_FACTORS = Object.freeze({
+    N: Object.freeze({
+      aspect: "N",
+      baselineMult: 1.12,
+      meltMult: 0.72,
+      tone: "good",
+      label: "Shaded (+12% base, slower melt)",
+      summary: "N-facing: +12% base, 0.72× melt"
+    }),
+    NE: Object.freeze({
+      aspect: "NE",
+      baselineMult: 1.07,
+      meltMult: 0.80,
+      tone: "good",
+      label: "Mostly shaded (+7% base, slower melt)",
+      summary: "NE-facing: +7% base, 0.80× melt"
+    }),
+    NW: Object.freeze({
+      aspect: "NW",
+      baselineMult: 1.07,
+      meltMult: 0.80,
+      tone: "good",
+      label: "Mostly shaded (+7% base, slower melt)",
+      summary: "NW-facing: +7% base, 0.80× melt"
+    }),
+    E: Object.freeze({
+      aspect: "E",
+      baselineMult: 1.00,
+      meltMult: 1.00,
+      tone: "neutral",
+      label: "Neutral sun exposure",
+      summary: "E-facing: neutral base, 1.00× melt"
+    }),
+    W: Object.freeze({
+      aspect: "W",
+      baselineMult: 1.00,
+      meltMult: 1.00,
+      tone: "neutral",
+      label: "Neutral sun exposure",
+      summary: "W-facing: neutral base, 1.00× melt"
+    }),
+    SE: Object.freeze({
+      aspect: "SE",
+      baselineMult: 0.91,
+      meltMult: 1.22,
+      tone: "warn",
+      label: "Sun-exposed (−9% base, faster melt)",
+      summary: "SE-facing: −9% base, 1.22× melt"
+    }),
+    SW: Object.freeze({
+      aspect: "SW",
+      baselineMult: 0.91,
+      meltMult: 1.22,
+      tone: "warn",
+      label: "Sun-exposed (−9% base, faster melt)",
+      summary: "SW-facing: −9% base, 1.22× melt"
+    }),
+    S: Object.freeze({
+      aspect: "S",
+      baselineMult: 0.85,
+      meltMult: 1.35,
+      tone: "warn",
+      label: "Full sun (−15% base, faster melt)",
+      summary: "S-facing: −15% base, 1.35× melt"
+    }),
+    UNKNOWN: Object.freeze({
+      aspect: "mixed",
+      baselineMult: 1.00,
+      meltMult: 1.00,
+      tone: "neutral",
+      label: "Unadjusted (mixed/unknown aspect)",
+      summary: "Mixed/unknown aspect: neutral base, 1.00× melt"
+    })
+  });
 
   function haversineKm(lat1, lon1, lat2, lon2) {
     const R = 6371.0;
@@ -54,6 +130,7 @@
     const minReliefM = Number.isFinite(opts.minReliefM) ? opts.minReliefM : 0;
     const onlyRoundTrip = Boolean(opts.onlyRoundTrip);
     const sortBy = String(opts.sortBy || "relief");
+    const userLocation = opts.userLocation;
 
     const filtered = (routes || []).filter(r => {
       if (!r) return false;
@@ -67,8 +144,24 @@
       return true;
     });
 
+    const routeDistMap = sortBy === "gps_asc"
+      ? new Map(filtered.map(r => [r, getRouteDistanceKm(r, userLocation)]))
+      : null;
+
     return filtered.slice().sort((a, b) => {
       switch (sortBy) {
+        case "gps_asc": {
+          const da = routeDistMap.get(a);
+          const db = routeDistMap.get(b);
+          const aHas = Number.isFinite(da);
+          const bHas = Number.isFinite(db);
+          if (aHas && bHas) {
+            if (da !== db) return da - db;
+          } else if (aHas !== bHas) {
+            return aHas ? -1 : 1;
+          }
+          return (b.reliefM ?? 0) - (a.reliefM ?? 0);
+        }
         case "dist":
           return (b.distanceKm ?? 0) - (a.distanceKm ?? 0);
         case "slope":
@@ -82,6 +175,23 @@
           return (b.reliefM ?? 0) - (a.reliefM ?? 0);
       }
     });
+  }
+
+  /**
+   * Compute great-circle distance (km) from userLocation ({ lat, lon })
+   * to a route's midpoint. Returns null if either coordinate is missing/non-finite.
+   */
+  function getRouteDistanceKm(route, userLocation) {
+    const mid = getRouteMidpoint(route);
+    if (
+      !mid ||
+      !userLocation ||
+      !Number.isFinite(userLocation.lat) ||
+      !Number.isFinite(userLocation.lon)
+    ) {
+      return null;
+    }
+    return haversineKm(userLocation.lat, userLocation.lon, mid.lat, mid.lon);
   }
 
   function getRouteMidpoint(route) {
@@ -186,7 +296,20 @@
       return result;
     });
 
+    const sortByGps = String(options.sortBy || "") === "gps_asc" && hasUserLocation;
+
     return groups.sort((a, b) => {
+      if (sortByGps) {
+        const da = a.distanceKm;
+        const db = b.distanceKm;
+        const aHas = Number.isFinite(da);
+        const bHas = Number.isFinite(db);
+        if (aHas && bHas) {
+          if (da !== db) return da - db;
+        } else if (aHas !== bHas) {
+          return aHas ? -1 : 1;
+        }
+      }
       const ia = orderIdx.has(a.name) ? orderIdx.get(a.name) : 999;
       const ib = orderIdx.has(b.name) ? orderIdx.get(b.name) : 999;
       if (ia !== ib) return ia - ib;
@@ -306,6 +429,121 @@
     return { minM: v, maxM: v, deltaM: 0, sameValue: true };
   }
 
+  function degToAspectLabel(deg) {
+    if (!Number.isFinite(deg)) return null;
+    const norm = ((deg % 360) + 360) % 360;
+    return COMPASS_8[Math.round(norm / 45) % 8];
+  }
+
+  /**
+   * Return northern-hemisphere mid-latitude solar-exposure multipliers relative
+   * to a neutral flat/E–W SNODAS grid cell. Accepts a compass aspect label
+   * (N/NE/E/SE/S/SW/W/NW) with an optional numeric degree fallback.
+   */
+  function getAspectSnowFactor(aspectLabel, aspectDeg) {
+    const cleaned = typeof aspectLabel === "string" ? aspectLabel.trim().toUpperCase() : "";
+    if (cleaned && Object.prototype.hasOwnProperty.call(ASPECT_SNOW_FACTORS, cleaned) && cleaned !== "UNKNOWN") {
+      return { ...ASPECT_SNOW_FACTORS[cleaned] };
+    }
+    const fromDeg = degToAspectLabel(aspectDeg);
+    if (fromDeg && Object.prototype.hasOwnProperty.call(ASPECT_SNOW_FACTORS, fromDeg)) {
+      return { ...ASPECT_SNOW_FACTORS[fromDeg] };
+    }
+    return { ...ASPECT_SNOW_FACTORS.UNKNOWN };
+  }
+
+  /**
+   * Project a tour's 10-day snowpack/base depth (m) using an aspect-adjusted
+   * baseline and melt multiplier. Positive accumulation days are never inflated.
+   * Returns null if neither baseDepthM nor om.current.snowDepthM is finite and >= 0.
+   */
+  function projectTourBase10d(opts = {}) {
+    const { baseDepthM, om, aspectLabel, aspectDeg, route } = opts && typeof opts === "object" ? opts : {};
+
+    let rawStartM = null;
+    if (Number.isFinite(baseDepthM) && baseDepthM >= 0) {
+      rawStartM = baseDepthM;
+    } else if (Number.isFinite(om?.current?.snowDepthM) && om.current.snowDepthM >= 0) {
+      rawStartM = om.current.snowDepthM;
+    }
+    if (rawStartM === null) return null;
+
+    let aspect;
+    if (typeof aspectLabel === "string" && aspectLabel.trim()) {
+      aspect = getAspectSnowFactor(aspectLabel, aspectDeg);
+    } else if (Number.isFinite(aspectDeg)) {
+      aspect = getAspectSnowFactor(null, aspectDeg);
+    } else {
+      aspect = getAspectSnowFactor(route?.aspectLabel, route?.aspectDeg);
+    }
+
+    const adjStartM = rawStartM * aspect.baselineMult;
+    const inputDays = Array.isArray(om?.days) ? om.days.slice(0, 10) : [];
+    const minEleM = route?.minEleM;
+    const maxEleM = route?.maxEleM;
+
+    let rawBaseM = rawStartM;
+    let adjBaseM = adjStartM;
+    let prevRawOmDelta = 0;
+    let prevRawDepthRef = rawStartM;
+    let adjPeakM = adjStartM;
+    let adjMinM = adjStartM;
+    const days = [];
+
+    for (let i = 0; i < inputDays.length; i++) {
+      const day = inputDays[i] || {};
+      let rawDeltaM = 0;
+      if (Number.isFinite(day.deltaFromStartM)) {
+        rawDeltaM = day.deltaFromStartM - prevRawOmDelta;
+        prevRawOmDelta = day.deltaFromStartM;
+        prevRawDepthRef = Math.max(0, rawStartM + day.deltaFromStartM);
+      } else if (Number.isFinite(day.endDepthM)) {
+        const clampedEnd = Math.max(0, day.endDepthM);
+        rawDeltaM = clampedEnd - prevRawDepthRef;
+        prevRawDepthRef = clampedEnd;
+        prevRawOmDelta = clampedEnd - rawStartM;
+      }
+
+      const adjDeltaM = rawDeltaM < 0 ? rawDeltaM * aspect.meltMult : rawDeltaM;
+      rawBaseM = Math.max(0, rawBaseM + rawDeltaM);
+      adjBaseM = Math.max(0, adjBaseM + adjDeltaM);
+
+      if (adjBaseM > adjPeakM) adjPeakM = adjBaseM;
+      if (adjBaseM < adjMinM) adjMinM = adjBaseM;
+
+      days.push({
+        index: i,
+        date: typeof day.date === "string" ? day.date : null,
+        rawBaseM,
+        adjBaseM,
+        rawDeltaM,
+        adjDeltaM,
+        rawDeltaFromStartM: rawBaseM - rawStartM,
+        adjDeltaFromStartM: adjBaseM - adjStartM,
+        snowfallCm: Number.isFinite(day.snowfallCm) ? Math.max(0, day.snowfallCm) : 0,
+        rainRisk: Boolean(day.rainRisk),
+        tMaxC: Number.isFinite(day.tMaxC) ? day.tMaxC : null,
+        freezeBand: evaluateFreezeBand(day.avgFreezeM, minEleM, maxEleM)
+      });
+    }
+
+    const rawEndM = rawBaseM;
+    const adjEndM = adjBaseM;
+
+    return {
+      aspect,
+      rawStartM,
+      adjStartM,
+      rawEndM,
+      adjEndM,
+      adjDelta10M: adjEndM - adjStartM,
+      rawDelta10M: rawEndM - rawStartM,
+      adjPeakM,
+      adjMinM,
+      days
+    };
+  }
+
   return {
     NEAR_PLACE_MAX_KM,
     MULTI_PIXEL_SPAN_KM,
@@ -313,10 +551,13 @@
     findNearestPlace,
     isNearSavedPlace,
     filterAndSortRoutes,
+    getRouteDistanceKm,
     computeZoneCentroids,
     getZoneDistanceKm,
     groupRoutesByZone,
     routeBaseContext,
+    getAspectSnowFactor,
+    projectTourBase10d,
     evaluateFreezeBand,
     getSnodasSamplePoints,
     snodasRangeSummary

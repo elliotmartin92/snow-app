@@ -439,7 +439,7 @@
         (err) => {
           state.gpsLoading = false;
           const msg = err?.code === 1
-            ? "Location permission denied — enable GPS/location access to sort sites by distance."
+            ? "Location permission denied — enable GPS/location access to sort by distance."
             : "Could not get current GPS location. Check location services and try again.";
           if (!silent) setNotice(msg);
           reject(err || new Error(msg));
@@ -2196,27 +2196,43 @@
     }
 
     if (noteEl) {
+      let msg;
       if (overlay === "snodas") {
-        noteEl.textContent = state.snodasValidUtc
+        msg = state.snodasValidUtc
           ? `NOAA SNODAS valid ${state.snodasValidUtc} UTC (~1 km grid, cached 1h) · Click anywhere on the map to inspect a spot.`
           : "Click any point on the map to check live snow depth & save it as a spot.";
       } else if (overlay === "radar") {
-        noteEl.textContent = "Live IEM NEXRAD composite reflectivity · Click anywhere on the map to inspect a spot.";
+        msg = "Live IEM NEXRAD composite reflectivity · Click anywhere on the map to inspect a spot.";
       } else if (overlay === "future") {
-        noteEl.textContent = "HRRR simulated future radar (IEM) · Use Play or the slider above to step through forecast hours.";
+        msg = "HRRR simulated future radar (IEM) · Use Play or the slider above to step through forecast hours.";
       } else {
-        noteEl.textContent = "Click any point on the map to check live snow depth & save it as a spot.";
+        msg = "Click any point on the map to check live snow depth & save it as a spot.";
       }
+      if (state.activeBasemap === "sat_winter") {
+        msg += " · Winter sat: NASA VIIRS snowpack (Feb 2, 2026 · best at zoom ≤ 10).";
+      } else if (state.activeBasemap === "sat_summer") {
+        msg += " · Summer sat: USGS National Map orthoimagery.";
+      }
+      noteEl.textContent = msg;
     }
   }
 
+  const BASEMAP_KEYS = ["topo", "osm", "dark", "sat_summer", "sat_winter"];
+  const BASEMAP_BTNS = {
+    topo: "baseTopo",
+    osm: "baseOsm",
+    dark: "baseDark",
+    sat_summer: "baseSatSummer",
+    sat_winter: "baseSatWinter"
+  };
+
   function setBasemap(key) {
     if (!state.map) return;
-    const target = ["topo", "osm", "dark"].includes(key) ? key : "topo";
+    const target = BASEMAP_KEYS.includes(key) ? key : "topo";
     if (target === state.activeBasemap && state.baseLayers[target] && state.map.hasLayer(state.baseLayers[target])) {
       return;
     }
-    ["topo", "osm", "dark"].forEach(k => {
+    BASEMAP_KEYS.forEach(k => {
       const layer = state.baseLayers[k];
       if (layer && state.map.hasLayer(layer)) state.map.removeLayer(layer);
     });
@@ -2226,14 +2242,14 @@
       state.baseLayers[target].addTo(state.map);
     }
     state.activeBasemap = target;
-    const btnMap = { topo: "baseTopo", osm: "baseOsm", dark: "baseDark" };
-    Object.entries(btnMap).forEach(([k, id]) => {
+    Object.entries(BASEMAP_BTNS).forEach(([k, id]) => {
       const el = document.getElementById(id);
       if (!el) return;
       const active = k === target;
       el.classList.toggle("active", active);
       el.setAttribute("aria-pressed", String(active));
     });
+    updateMapLegend();
   }
 
   function initMap() {
@@ -2293,6 +2309,29 @@
       opacity: 0.72
     });
     state.baseLayers.osm = L.layerGroup([osmBaseLayer, hikingTrailsLayer]);
+
+    const makeSatLabelsLayer = () => L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {
+      attribution: 'Labels: Esri, HERE, Garmin, &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+      minZoom: 0,
+      maxZoom: 18,
+      opacity: 0.92
+    });
+
+    const satSummerBase = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}", {
+      attribution: 'USDA, <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS The National Map</a>: Orthoimagery',
+      minZoom: 0,
+      maxNativeZoom: 16,
+      maxZoom: 18
+    });
+    state.baseLayers.sat_summer = L.layerGroup([satSummerBase, makeSatLabelsLayer()]);
+
+    const satWinterBase = L.tileLayer("https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/2026-02-02/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg", {
+      attribution: 'Imagery: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a> (VIIRS NOAA-20, 2026-02-02)',
+      minZoom: 0,
+      maxNativeZoom: 9,
+      maxZoom: 18
+    });
+    state.baseLayers.sat_winter = L.layerGroup([satWinterBase, makeSatLabelsLayer()]);
 
     setBasemap("topo");
 
@@ -3006,6 +3045,140 @@
     return "#ef6f6c";
   }
 
+  function getTourProjection(route) {
+    if (!route || !T || typeof T.projectTourBase10d !== "function") return null;
+    const link = getTourLinkedPlace(route);
+    const ld = link.isNear && link.place ? state.dataById[link.place.id] : null;
+    const sampled = state.tourSamplesById[route.id];
+    const om = ld?.om || sampled?.om || null;
+
+    let baseDepthM = null;
+    let baseSource = "";
+    const samples = sampled?.snodas?.samples;
+    if (Array.isArray(samples) && samples.length) {
+      const vals = samples.map(s => s?.snodas?.depthM).filter(v => Number.isFinite(v));
+      if (vals.length) {
+        baseDepthM = vals.reduce((a, b) => a + b, 0) / vals.length;
+        baseSource = vals.length > 1 ? "Sampled SNODAS avg" : "Sampled SNODAS";
+      }
+    }
+    if (baseDepthM == null && Number.isFinite(ld?.snodas?.depthM)) {
+      baseDepthM = ld.snodas.depthM;
+      baseSource = `${link.place.name} SNODAS`;
+    }
+    if (baseDepthM == null && Number.isFinite(om?.current?.snowDepthM)) {
+      baseDepthM = om.current.snowDepthM;
+      baseSource = ld?.om ? `${link.place.name} Open-Meteo` : "Route Open-Meteo";
+    }
+    if (baseDepthM == null) return null;
+
+    const proj = T.projectTourBase10d({ baseDepthM, om, route });
+    if (!proj) return null;
+    return {
+      ...proj,
+      baseSource,
+      forecastSource: om ? (ld?.om ? link.place.name : "route midpoint") : null,
+      hasForecast: proj.days.length > 0
+    };
+  }
+
+  function signedDepthFromM(m, digits = 1) {
+    if (!Number.isFinite(m)) return "—";
+    const eps = isImp() ? 0.00127 : 0.0005;
+    if (Math.abs(m) < eps) return depthFromM(0, digits);
+    return `${m > 0 ? "+" : ""}${depthFromM(m, digits)}`;
+  }
+
+  function renderTourBaseSparkline(proj) {
+    if (!proj || !proj.hasForecast) return "";
+    const W = 88, H = 24, pad = 2.5;
+    const rawPts = [proj.rawStartM, ...proj.days.map(d => d.rawBaseM)];
+    const adjPts = [proj.adjStartM, ...proj.days.map(d => d.adjBaseM)];
+    const maxV = Math.max(0.05, ...rawPts, ...adjPts);
+    const iw = W - pad * 2;
+    const ih = H - pad * 2;
+    const xOf = i => pad + (i / Math.max(1, adjPts.length - 1)) * iw;
+    const yOf = v => pad + ih - (Math.max(0, v) / maxV) * ih;
+
+    const rawPath = rawPts.map((v, i) => `${i === 0 ? "M" : "L"}${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+    const adjPath = adjPts.map((v, i) => `${i === 0 ? "M" : "L"}${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+    const areaPts = [
+      `${xOf(0).toFixed(1)},${(pad + ih).toFixed(1)}`,
+      ...adjPts.map((v, i) => `${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`),
+      `${xOf(adjPts.length - 1).toFixed(1)},${(pad + ih).toFixed(1)}`
+    ].join(" ");
+    const strokeCol = proj.aspect.tone === "good" ? "#4de0b2" : (proj.aspect.tone === "warn" ? "#f5a623" : "#7ec8f2");
+    const lastX = xOf(adjPts.length - 1).toFixed(1);
+    const lastY = yOf(adjPts[adjPts.length - 1]).toFixed(1);
+
+    return `<svg class="tour-base-spark" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+      <polygon points="${areaPts}" fill="${strokeCol}" fill-opacity="0.16"/>
+      <path d="${rawPath}" fill="none" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2 2" opacity="0.65"/>
+      <path d="${adjPath}" fill="none" stroke="${strokeCol}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${lastX}" cy="${lastY}" r="2.1" fill="${strokeCol}"/>
+    </svg>`;
+  }
+
+  function renderTourBase10dChart(proj, route) {
+    if (!proj || !proj.hasForecast) {
+      return `<div class="meta-line">Load live forecast data to chart the 10-day aspect-adjusted base.</div>`;
+    }
+    const W = 820, H = 165;
+    const pad = { top: 18, right: 20, bottom: 26, left: 56 };
+    const iw = W - pad.left - pad.right;
+    const ih = H - pad.top - pad.bottom;
+
+    const unitLbl = isImp() ? "in" : "cm";
+    const toDisp = m => (m == null || !Number.isFinite(m)) ? 0 : (isImp() ? m * 39.3700787 : m * 100);
+    const seriesRaw = [{ label: "Now", date: null, v: proj.rawStartM }, ...proj.days.map(d => ({ label: U.fmtDayShort(d.date), date: d.date, v: d.rawBaseM }))];
+    const seriesAdj = [{ label: "Now", date: null, v: proj.adjStartM, day: null }, ...proj.days.map(d => ({ label: U.fmtDayShort(d.date), date: d.date, v: d.adjBaseM, day: d }))];
+
+    const maxDisp = Math.max(isImp() ? 4 : 10, ...seriesRaw.map(p => toDisp(p.v)), ...seriesAdj.map(p => toDisp(p.v)));
+    const yMax = Math.ceil((maxDisp * 1.15) / (isImp() ? 2 : 5)) * (isImp() ? 2 : 5);
+    const xOf = i => pad.left + (i / Math.max(1, seriesAdj.length - 1)) * iw;
+    const yOf = disp => pad.top + ih - (Math.max(0, disp) / Math.max(1, yMax)) * ih;
+
+    const rawPath = seriesRaw.map((p, i) => `${i === 0 ? "M" : "L"}${xOf(i).toFixed(1)},${yOf(toDisp(p.v)).toFixed(1)}`).join(" ");
+    const adjPath = seriesAdj.map((p, i) => `${i === 0 ? "M" : "L"}${xOf(i).toFixed(1)},${yOf(toDisp(p.v)).toFixed(1)}`).join(" ");
+    const areaPts = [
+      `${xOf(0).toFixed(1)},${(pad.top + ih).toFixed(1)}`,
+      ...seriesAdj.map((p, i) => `${xOf(i).toFixed(1)},${yOf(toDisp(p.v)).toFixed(1)}`),
+      `${xOf(seriesAdj.length - 1).toFixed(1)},${(pad.top + ih).toFixed(1)}`
+    ].join(" ");
+    const lineCol = proj.aspect.tone === "good" ? "#4de0b2" : (proj.aspect.tone === "warn" ? "#f5a623" : "#4baae2");
+
+    const dots = seriesAdj.map((p, i) => {
+      const d = p.day;
+      const dispAdj = toDisp(p.v);
+      const dispRaw = toDisp(seriesRaw[i].v);
+      let col = lineCol;
+      if (d?.rainRisk) col = "#ef6f6c";
+      else if (d && d.snowfallCm >= 1) col = "#7ec8f2";
+      const extra = d
+        ? ` · ${signedDepthFromM(d.adjDeltaM, 1)}${d.snowfallCm > 0 ? ` · snow ${snowFromCm(d.snowfallCm)}` : ""}${d.rainRisk ? " · rain risk" : ""}`
+        : " · baseline";
+      const tip = `${p.label}: est. ${dispAdj.toFixed(1)} ${unitLbl} (raw ${dispRaw.toFixed(1)} ${unitLbl})${extra}`;
+      return `<circle cx="${xOf(i).toFixed(1)}" cy="${yOf(dispAdj).toFixed(1)}" r="${i === 0 ? 4 : 3.6}" fill="${col}"><title>${esc(tip)}</title></circle>`;
+    }).join("");
+
+    const xLbls = seriesAdj.map((p, i) => `<text x="${xOf(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="10" fill="var(--muted)">${esc(p.label)}</text>`).join("");
+    const midY = yMax / 2;
+
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="10-day estimated aspect-adjusted snow base for ${esc(route?.name || "route")}">
+      <line x1="${pad.left}" y1="${pad.top}" x2="${W - pad.right}" y2="${pad.top}" stroke="var(--border-soft)"/>
+      <line x1="${pad.left}" y1="${yOf(midY).toFixed(1)}" x2="${W - pad.right}" y2="${yOf(midY).toFixed(1)}" stroke="var(--border-soft)" stroke-dasharray="3 3"/>
+      <line x1="${pad.left}" y1="${pad.top + ih}" x2="${W - pad.right}" y2="${pad.top + ih}" stroke="var(--border-soft)"/>
+      <text x="${pad.left - 8}" y="${pad.top + 4}" text-anchor="end" font-size="10" fill="var(--muted)">${Math.round(yMax)} ${unitLbl}</text>
+      <text x="${pad.left - 8}" y="${yOf(midY).toFixed(1)}" dy="3" text-anchor="end" font-size="10" fill="var(--muted)">${Math.round(midY)}</text>
+      <text x="${pad.left - 8}" y="${pad.top + ih + 4}" text-anchor="end" font-size="10" fill="var(--muted)">0</text>
+      <polygon points="${areaPts}" fill="${lineCol}" fill-opacity="0.14"/>
+      <path d="${rawPath}" fill="none" stroke="var(--muted)" stroke-width="1.6" stroke-dasharray="5 4" opacity="0.8"/>
+      <path d="${adjPath}" fill="none" stroke="${lineCol}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+      ${dots}
+      ${xLbls}
+    </svg>`;
+  }
+
   function renderTourElevationChart(route) {
     const prof = route?.profile || [];
     if (prof.length < 2) return `<div class="meta-line">Elevation profile unavailable.</div>`;
@@ -3162,16 +3335,21 @@
       zone: state.toursFilters.zone,
       sortBy: state.toursFilters.sortBy,
       onlyRoundTrip: state.toursFilters.onlyRoundTrip,
-      minReliefM
+      minReliefM,
+      userLocation: state.userLocation
     });
     const groups = T.groupRoutesByZone(filtered, R.zones || [], {
       centroidsByZone: zoneCentroids,
-      userLocation: state.userLocation
+      userLocation: state.userLocation,
+      sortBy: state.toursFilters.sortBy
     });
 
     const summary = document.getElementById("toursSummary");
     if (summary) {
-      summary.textContent = `Showing ${filtered.length} of ${(R.routes || []).length} curated routes across ${groups.length} zones (DEM-enriched · duplicate variants removed)`;
+      const gpsNote = state.toursFilters.sortBy === "gps_asc" && !state.userLocation
+        ? (state.gpsLoading ? " · Getting GPS location to sort by distance…" : " · Enable GPS Distance to sort nearest-first")
+        : "";
+      summary.textContent = `Showing ${filtered.length} of ${(R.routes || []).length} curated routes across ${groups.length} zones (DEM-enriched · duplicate variants removed)${gpsNote}`;
     }
 
     const list = document.getElementById("toursList");
@@ -3189,6 +3367,10 @@
         const link = getTourLinkedPlace(r);
         const ld = link.isNear && link.place ? state.dataById[link.place.id] : null;
         const sampled = state.tourSamplesById[r.id];
+        const proj = getTourProjection(r);
+        const gpsDistKm = state.userLocation && typeof T.getRouteDistanceKm === "function"
+          ? T.getRouteDistanceKm(r, state.userLocation)
+          : null;
 
         let liveHtml = `<span style="color:var(--dim);">${link.place ? `${esc(distFromKm(link.distKm))} from ${esc(link.place.name)}` : "Standalone"} · tap to sample</span>`;
         if (sampled?.snodas?.range) {
@@ -3207,6 +3389,30 @@
           liveHtml = `<span>${esc(link.place.name)}: <strong style="color:var(--snow);">${baseM != null ? esc(depthFromM(baseM, 1)) : "—"}</strong> · +${esc(snowFromCm(ld.om?.snow48Cm ?? 0))}/48h</span>${bandBadge}`;
         }
 
+        let base10Html = "";
+        if (proj && proj.hasForecast) {
+          const deltaCls = proj.adjDelta10M >= 0.005 ? "delta-up" : (proj.adjDelta10M <= -0.005 ? "delta-down" : "");
+          const deltaTxt = signedDepthFromM(proj.adjDelta10M, 1);
+          const aspPct = Math.round((proj.aspect.baselineMult - 1) * 100);
+          const aspTag = aspPct === 0 ? `${proj.aspect.aspect || "Neutral"}` : `${proj.aspect.aspect} ${aspPct > 0 ? "+" : ""}${aspPct}%`;
+          base10Html = `<div class="tour-card-base" title="${esc(`${proj.aspect.summary} · Baseline: ${proj.baseSource}`)}">
+            <div class="tour-card-base-copy">
+              <div class="tour-card-base-val">${esc(depthFromM(proj.adjStartM, 1))} → ${esc(depthFromM(proj.adjEndM, 1))} <span class="${deltaCls}">(${esc(deltaTxt)})</span></div>
+              <div class="tour-card-base-meta">Est. 10d base · ${esc(aspTag)}</div>
+            </div>
+            ${renderTourBaseSparkline(proj)}
+          </div>`;
+        } else if (proj) {
+          const aspPct = Math.round((proj.aspect.baselineMult - 1) * 100);
+          const aspTag = aspPct === 0 ? `${proj.aspect.aspect || "Neutral"}` : `${proj.aspect.aspect} ${aspPct > 0 ? "+" : ""}${aspPct}%`;
+          base10Html = `<div class="tour-card-base" title="${esc(`${proj.aspect.summary} · Baseline: ${proj.baseSource}`)}">
+            <div class="tour-card-base-copy">
+              <div class="tour-card-base-val">Est. base: ${esc(depthFromM(proj.adjStartM, 1))}</div>
+              <div class="tour-card-base-meta">${esc(aspTag)} · tap for 10d forecast</div>
+            </div>
+          </div>`;
+        }
+
         const badges = [
           r.roundTrip ? `<span class="pill pill-ok">RT</span>` : `<span class="pill pill-muted">1-way</span>`,
           r.aspectLabel ? `<span class="pill pill-muted">${esc(r.aspectLabel)}</span>` : "",
@@ -3215,13 +3421,15 @@
         ].filter(Boolean).join("");
 
         const distTxt = isImp() ? `${r.distanceMi.toFixed(2)} mi` : `${r.distanceKm.toFixed(2)} km`;
+        const gpsTag = gpsDistKm != null ? ` · ${distFromKm(gpsDistKm)} away` : "";
         return `<article class="tour-card" data-tour-id="${r.id}">
           <div class="tour-card-top">
             <div class="tour-card-name">${esc(r.name)}</div>
             <div class="tour-card-relief">${esc(elevFromM(r.reliefM))}</div>
           </div>
-          <div class="tour-card-stats">${esc(distTxt)} · ${Math.round(elevNumFromM(r.minEleM)).toLocaleString()}–${Math.round(elevNumFromM(r.maxEleM)).toLocaleString()} ${elevUnit()} · p90 ${r.p90SlopeDeg}°</div>
+          <div class="tour-card-stats">${esc(distTxt)} · ${Math.round(elevNumFromM(r.minEleM)).toLocaleString()}–${Math.round(elevNumFromM(r.maxEleM)).toLocaleString()} ${elevUnit()} · p90 ${r.p90SlopeDeg}°${esc(gpsTag)}</div>
           <div class="tour-badges">${badges}</div>
+          ${base10Html}
           <div class="tour-card-link">${liveHtml}</div>
         </article>`;
       }).join("")}</div>`;
@@ -3402,6 +3610,25 @@
       ? "Sampling…"
       : (plan.multiPixel ? "Sample Base vs. Top" : "Sample Route SNODAS");
 
+    const proj = getTourProjection(route);
+    const base10PanelHtml = proj && proj.hasForecast
+      ? `<div class="panel">
+          <h3>Estimated 10-Day Base (Aspect-Adjusted)</h3>
+          <div class="meta-line" style="margin-bottom:8px;">${esc(proj.aspect.summary)} · Solid line = aspect-adjusted est. · Dashed = unadjusted (${esc(proj.baseSource)}). Positive snowfall is uninflated; melt/loss scales with aspect.</div>
+          <div class="tour-base-kpis">
+            <div class="tour-base-kpi"><div class="k">Est. Now</div><div class="v">${esc(depthFromM(proj.adjStartM, 1))}</div><div class="sub">Raw: ${esc(depthFromM(proj.rawStartM, 1))}</div></div>
+            <div class="tour-base-kpi"><div class="k">Day 10 Est.</div><div class="v">${esc(depthFromM(proj.adjEndM, 1))}</div><div class="sub">Raw: ${esc(depthFromM(proj.rawEndM, 1))}</div></div>
+            <div class="tour-base-kpi"><div class="k">10-Day Change</div><div class="v">${esc(signedDepthFromM(proj.adjDelta10M, 1))}</div><div class="sub">Raw: ${esc(signedDepthFromM(proj.rawDelta10M, 1))}</div></div>
+            <div class="tour-base-kpi"><div class="k">Peak / Low</div><div class="v">${esc(depthFromM(proj.adjPeakM, 1))}</div><div class="sub">Low: ${esc(depthFromM(proj.adjMinM, 1))}</div></div>
+          </div>
+          ${renderTourBase10dChart(proj, route)}
+          <div class="meta-line" style="margin-top:4px;">Forecast source: ${esc(proj.forecastSource || "route midpoint")} · ${esc(MODEL_META[state.prefs.model]?.label || state.prefs.model)}</div>
+        </div>`
+      : `<div class="panel">
+          <h3>Estimated 10-Day Base (Aspect-Adjusted)</h3>
+          <div class="meta-line">Click <strong>${esc(sampleBtnLbl)}</strong> above to load live SNODAS &amp; 10-day forecast for this route's aspect-adjusted snowpack projection.</div>
+        </div>`;
+
     const freezeChartHtml = om
       ? `<div class="panel">
           <h3>Freezing Level vs. Route Elevation Band</h3>
@@ -3449,6 +3676,8 @@
         </div>
         ${renderTourElevationChart(route)}
       </div>
+
+      ${base10PanelHtml}
 
       ${freezeChartHtml}
 
@@ -3516,7 +3745,17 @@
 
   document.getElementById("toursSearch").addEventListener("input", (e) => { state.toursFilters.query = e.target.value; renderTours(); });
   document.getElementById("toursZone").addEventListener("change", (e) => { state.toursFilters.zone = e.target.value; renderTours(); });
-  document.getElementById("toursSort").addEventListener("change", (e) => { state.toursFilters.sortBy = e.target.value; renderTours(); });
+  document.getElementById("toursSort").addEventListener("change", async (e) => {
+    state.toursFilters.sortBy = e.target.value;
+    renderTours();
+    if (e.target.value === "gps_asc") {
+      const stale = !state.userLocation || (Date.now() - (state.userLocation.ts || 0)) > GPS_MAX_AGE_MS;
+      if (stale) {
+        await requestUserLocation().catch(() => {});
+        renderTours();
+      }
+    }
+  });
   document.getElementById("toursOnlyRT").addEventListener("change", (e) => { state.toursFilters.onlyRoundTrip = e.target.checked; renderTours(); });
   document.getElementById("toursMinRelief").addEventListener("input", (e) => { state.toursFilters.minReliefFt = Number(e.target.value) || 0; renderTours(); });
   document.getElementById("toursGpsBtn")?.addEventListener("click", async () => {
@@ -3566,6 +3805,8 @@
   document.getElementById("baseTopo").addEventListener("click", () => setBasemap("topo"));
   document.getElementById("baseOsm").addEventListener("click", () => setBasemap("osm"));
   document.getElementById("baseDark").addEventListener("click", () => setBasemap("dark"));
+  document.getElementById("baseSatSummer").addEventListener("click", () => setBasemap("sat_summer"));
+  document.getElementById("baseSatWinter").addEventListener("click", () => setBasemap("sat_winter"));
 
   document.getElementById("closeDetailBtn").addEventListener("click", () => closeDetail());
   document.getElementById("detailShowOnMapBtn").addEventListener("click", () => {

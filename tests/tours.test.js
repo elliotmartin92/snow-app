@@ -337,3 +337,321 @@ describe("findNearestPlace & isNearSavedPlace", () => {
     assert.equal(tours.isNearSavedPlace(adk, 25, nAdk.distKm), false);
   });
 });
+
+describe("getRouteDistanceKm", () => {
+  it("computes haversine km from userLocation to route midpoint", () => {
+    const route = { basePt: [42.0, -76.0, 300], topPt: [43.0, -76.0, 600] };
+    const user = { lat: 42.5, lon: -77.0 };
+    const expected = tours.haversineKm(user.lat, user.lon, 42.5, -76.0);
+    const dist = tours.getRouteDistanceKm(route, user);
+    assert.ok(Number.isFinite(dist) && dist > 70 && dist < 90);
+    assert.ok(Math.abs(dist - expected) < 1e-12);
+    assert.equal(tours.getRouteDistanceKm(route, { lat: 42.5, lon: -76.0 }), 0);
+  });
+
+  it("falls back to latlngs[0] when basePt/topPt are missing or invalid", () => {
+    const routeFallback = {
+      basePt: [NaN, -76.0],
+      topPt: [43.0, -76.0],
+      latlngs: [[43.0, -77.5, 400]]
+    };
+    const user = { lat: 43.0, lon: -76.5 };
+    const expected = tours.haversineKm(user.lat, user.lon, 43.0, -77.5);
+    assert.ok(Math.abs(tours.getRouteDistanceKm(routeFallback, user) - expected) < 1e-12);
+  });
+
+  it("returns null for missing or non-finite route or user coordinates", () => {
+    const validRoute = { basePt: [42.0, -76.0], topPt: [42.2, -76.2] };
+    const validUser = { lat: 42.1, lon: -76.1 };
+
+    assert.equal(tours.getRouteDistanceKm(null, validUser), null);
+    assert.equal(tours.getRouteDistanceKm({}, validUser), null);
+    assert.equal(tours.getRouteDistanceKm({ basePt: [NaN, -76], topPt: [42, -76], latlngs: [] }, validUser), null);
+    assert.equal(tours.getRouteDistanceKm(validRoute, null), null);
+    assert.equal(tours.getRouteDistanceKm(validRoute, undefined), null);
+    assert.equal(tours.getRouteDistanceKm(validRoute, { lat: NaN, lon: -76.1 }), null);
+    assert.equal(tours.getRouteDistanceKm(validRoute, { lat: 42.1, lon: Infinity }), null);
+    assert.equal(tours.getRouteDistanceKm(validRoute, { lat: "42.1", lon: -76.1 }), null);
+  });
+});
+
+describe("filterAndSortRoutes gps_asc", () => {
+  it("sorts ascending by GPS distance, puts missing coords last, and tie-breaks by relief desc", () => {
+    const user = { lat: 42.0, lon: -76.0 };
+    const routes = [
+      { id: 1, name: "Far", reliefM: 500, basePt: [44.0, -76.0], topPt: [44.0, -76.0] },
+      { id: 2, name: "NoCoordsHigh", reliefM: 400 },
+      { id: 3, name: "NearLow", reliefM: 120, basePt: [42.1, -76.0], topPt: [42.1, -76.0] },
+      { id: 4, name: "NearHigh", reliefM: 300, basePt: [42.1, -76.0], topPt: [42.1, -76.0] },
+      { id: 5, name: "Mid", reliefM: 200, latlngs: [[42.5, -76.0, 400]] },
+      { id: 6, name: "NoCoordsLow", reliefM: 50 }
+    ];
+
+    const sorted = tours.filterAndSortRoutes(routes, { sortBy: "gps_asc", userLocation: user });
+    assert.deepEqual(sorted.map(r => r.id), [4, 3, 5, 1, 2, 6]);
+  });
+
+  it("falls back to relief descending when userLocation is absent or invalid", () => {
+    const routes = [
+      { id: 1, name: "A", reliefM: 100, basePt: [42.1, -76.0], topPt: [42.1, -76.0] },
+      { id: 2, name: "B", reliefM: 350, basePt: [44.0, -76.0], topPt: [44.0, -76.0] },
+      { id: 3, name: "C", reliefM: 220, basePt: [43.0, -76.0], topPt: [43.0, -76.0] }
+    ];
+    assert.deepEqual(
+      tours.filterAndSortRoutes(routes, { sortBy: "gps_asc" }).map(r => r.id),
+      [2, 3, 1]
+    );
+    assert.deepEqual(
+      tours.filterAndSortRoutes(routes, { sortBy: "gps_asc", userLocation: { lat: NaN, lon: -76 } }).map(r => r.id),
+      [2, 3, 1]
+    );
+  });
+
+  it("orders real routes nearest-first from Syracuse", () => {
+    const syracuse = { lat: 43.0481, lon: -76.1474 };
+    const sorted = tours.filterAndSortRoutes(data.routes, { sortBy: "gps_asc", userLocation: syracuse });
+    const dists = sorted.map(r => tours.getRouteDistanceKm(r, syracuse));
+    for (let i = 1; i < dists.length; i++) {
+      assert.ok(dists[i - 1] <= dists[i], `expected monotonic GPS order at index ${i}`);
+    }
+    assert.equal(sorted[0].zone, "Syracuse / Labrador");
+  });
+});
+
+describe("groupRoutesByZone gps_asc", () => {
+  it("sorts zone groups nearest-first, puts null distances last, and tie-breaks by zoneOrder then name", () => {
+    const user = { lat: 42.0, lon: -76.0 };
+    const routes = [
+      { id: 1, zone: "FarZone", basePt: [44.0, -76.0], topPt: [44.0, -76.0] },
+      { id: 2, zone: "NoCoordB" },
+      { id: 3, zone: "NoCoordA" },
+      { id: 4, zone: "TieLater", basePt: [42.5, -76.0], topPt: [42.5, -76.0] },
+      { id: 5, zone: "TieFirst", basePt: [42.5, -76.0], topPt: [42.5, -76.0] },
+      { id: 6, zone: "NearZone", basePt: [42.1, -76.0], topPt: [42.1, -76.0] }
+    ];
+    const zoneOrder = ["FarZone", "TieFirst", "TieLater", "NearZone"];
+
+    const gpsGroups = tours.groupRoutesByZone(routes, zoneOrder, { userLocation: user, sortBy: "gps_asc" });
+    assert.deepEqual(
+      gpsGroups.map(g => g.name),
+      ["NearZone", "TieFirst", "TieLater", "FarZone", "NoCoordA", "NoCoordB"]
+    );
+    assert.equal(gpsGroups[4].distanceKm, null);
+    assert.equal(gpsGroups[5].distanceKm, null);
+
+    // Default behavior (no sortBy or non-gps sortBy) preserves zoneOrder
+    const defaultGroups = tours.groupRoutesByZone(routes, zoneOrder, { userLocation: user });
+    assert.deepEqual(
+      defaultGroups.map(g => g.name),
+      ["FarZone", "TieFirst", "TieLater", "NearZone", "NoCoordA", "NoCoordB"]
+    );
+    const otherSortGroups = tours.groupRoutesByZone(routes, zoneOrder, { userLocation: user, sortBy: "relief" });
+    assert.deepEqual(
+      otherSortGroups.map(g => g.name),
+      ["FarZone", "TieFirst", "TieLater", "NearZone", "NoCoordA", "NoCoordB"]
+    );
+    // sortBy gps_asc without userLocation preserves default order
+    const noLocGroups = tours.groupRoutesByZone(routes, zoneOrder, { sortBy: "gps_asc" });
+    assert.deepEqual(
+      noLocGroups.map(g => g.name),
+      ["FarZone", "TieFirst", "TieLater", "NearZone", "NoCoordA", "NoCoordB"]
+    );
+  });
+
+  it("places Syracuse / Labrador first when grouping real routes from Syracuse", () => {
+    const syracuse = { lat: 43.0481, lon: -76.1474 };
+    const groups = tours.groupRoutesByZone(data.routes, data.zones, {
+      userLocation: syracuse,
+      sortBy: "gps_asc"
+    });
+    assert.equal(groups[0].name, "Syracuse / Labrador");
+    for (let i = 1; i < groups.length; i++) {
+      assert.ok(groups[i - 1].distanceKm <= groups[i].distanceKm);
+    }
+  });
+});
+
+describe("getAspectSnowFactor", () => {
+  it("returns expected factors for all 8 compass aspects", () => {
+    const expected = {
+      N: { baselineMult: 1.12, meltMult: 0.72, tone: "good", label: "Shaded (+12% base, slower melt)" },
+      NE: { baselineMult: 1.07, meltMult: 0.80, tone: "good", label: "Mostly shaded (+7% base, slower melt)" },
+      NW: { baselineMult: 1.07, meltMult: 0.80, tone: "good", label: "Mostly shaded (+7% base, slower melt)" },
+      E: { baselineMult: 1.00, meltMult: 1.00, tone: "neutral", label: "Neutral sun exposure" },
+      W: { baselineMult: 1.00, meltMult: 1.00, tone: "neutral", label: "Neutral sun exposure" },
+      SE: { baselineMult: 0.91, meltMult: 1.22, tone: "warn", label: "Sun-exposed (−9% base, faster melt)" },
+      SW: { baselineMult: 0.91, meltMult: 1.22, tone: "warn", label: "Sun-exposed (−9% base, faster melt)" },
+      S: { baselineMult: 0.85, meltMult: 1.35, tone: "warn", label: "Full sun (−15% base, faster melt)" }
+    };
+
+    for (const [asp, spec] of Object.entries(expected)) {
+      const f = tours.getAspectSnowFactor(asp);
+      assert.equal(f.aspect, asp);
+      assert.equal(f.baselineMult, spec.baselineMult);
+      assert.equal(f.meltMult, spec.meltMult);
+      assert.equal(f.tone, spec.tone);
+      assert.equal(f.label, spec.label);
+      assert.ok(typeof f.summary === "string" && f.summary.includes(asp));
+    }
+
+    // Returned objects are fresh copies
+    const copy = tours.getAspectSnowFactor("N");
+    copy.baselineMult = 99;
+    assert.equal(tours.getAspectSnowFactor("N").baselineMult, 1.12);
+  });
+
+  it("handles lowercase/whitespace, numeric degree fallback, and unknown/flat inputs", () => {
+    assert.equal(tours.getAspectSnowFactor("  n  ").aspect, "N");
+    assert.equal(tours.getAspectSnowFactor("sw").aspect, "SW");
+    assert.equal(tours.getAspectSnowFactor(null, 0).aspect, "N");
+    assert.equal(tours.getAspectSnowFactor("", 359).aspect, "N");
+    assert.equal(tours.getAspectSnowFactor(undefined, 45).aspect, "NE");
+    assert.equal(tours.getAspectSnowFactor(undefined, 90).aspect, "E");
+    assert.equal(tours.getAspectSnowFactor(undefined, 135).aspect, "SE");
+    assert.equal(tours.getAspectSnowFactor(undefined, 180).aspect, "S");
+    assert.equal(tours.getAspectSnowFactor(undefined, 225).aspect, "SW");
+    assert.equal(tours.getAspectSnowFactor(undefined, 270).aspect, "W");
+    assert.equal(tours.getAspectSnowFactor(undefined, -45).aspect, "NW");
+
+    for (const bad of [null, undefined, "", "FLAT", "—", "unknown"]) {
+      const f = tours.getAspectSnowFactor(bad);
+      assert.equal(f.baselineMult, 1.00);
+      assert.equal(f.meltMult, 1.00);
+      assert.equal(f.tone, "neutral");
+      assert.equal(f.label, "Unadjusted (mixed/unknown aspect)");
+    }
+    assert.equal(tours.getAspectSnowFactor(null, NaN).label, "Unadjusted (mixed/unknown aspect)");
+  });
+});
+
+describe("projectTourBase10d", () => {
+  it("diverges N vs E vs S on melt days without inflating positive accumulation days", () => {
+    const om = {
+      days: [
+        { date: "2026-01-10", deltaFromStartM: 0.10, snowfallCm: 10, rainRisk: false, tMaxC: -3, avgFreezeM: 200 },
+        { date: "2026-01-11", deltaFromStartM: 0.00, snowfallCm: 0, rainRisk: true, tMaxC: 5, avgFreezeM: 900 },
+        { date: "2026-01-12", deltaFromStartM: -0.05, snowfallCm: 0, rainRisk: false, tMaxC: 4, avgFreezeM: 700 }
+      ]
+    };
+    const baseDepthM = 0.50;
+
+    const projN = tours.projectTourBase10d({ baseDepthM, om, aspectLabel: "N" });
+    const projE = tours.projectTourBase10d({ baseDepthM, om, aspectLabel: "E" });
+    const projS = tours.projectTourBase10d({ baseDepthM, om, aspectLabel: "S" });
+
+    // Baselines scaled by aspect
+    assert.ok(Math.abs(projN.adjStartM - 0.56) < 1e-9);
+    assert.ok(Math.abs(projE.adjStartM - 0.50) < 1e-9);
+    assert.ok(Math.abs(projS.adjStartM - 0.425) < 1e-9);
+
+    // Day 0 (+0.10 m snow): identical adjDeltaM across all aspects (no inflation)
+    assert.ok(Math.abs(projN.days[0].adjDeltaM - 0.10) < 1e-9);
+    assert.ok(Math.abs(projE.days[0].adjDeltaM - 0.10) < 1e-9);
+    assert.ok(Math.abs(projS.days[0].adjDeltaM - 0.10) < 1e-9);
+
+    // Day 1 (-0.10 m melt) & Day 2 (-0.05 m melt): scaled by meltMult
+    assert.ok(Math.abs(projN.days[1].adjDeltaM - (-0.072)) < 1e-9);
+    assert.ok(Math.abs(projE.days[1].adjDeltaM - (-0.10)) < 1e-9);
+    assert.ok(Math.abs(projS.days[1].adjDeltaM - (-0.135)) < 1e-9);
+
+    assert.ok(Math.abs(projN.adjEndM - (0.56 + 0.10 - 0.15 * 0.72)) < 1e-9);
+    assert.ok(Math.abs(projE.adjEndM - 0.45) < 1e-9);
+    assert.ok(Math.abs(projS.adjEndM - (0.425 + 0.10 - 0.15 * 1.35)) < 1e-9);
+
+    assert.ok(projN.adjEndM > projE.adjEndM && projE.adjEndM > projS.adjEndM);
+    assert.ok(Math.abs(projN.rawDelta10M - (-0.05)) < 1e-9);
+    assert.ok(Math.abs(projN.adjDelta10M - (projN.adjEndM - projN.adjStartM)) < 1e-9);
+    assert.ok(Math.abs(projS.adjPeakM - 0.525) < 1e-9);
+    assert.ok(Math.abs(projS.adjMinM - projS.adjEndM) < 1e-9);
+  });
+
+  it("clamps depths at 0 and handles negative/NaN daily values safely", () => {
+    const om = {
+      days: [
+        { date: "2026-01-10", deltaFromStartM: -0.50, snowfallCm: NaN, rainRisk: 1, tMaxC: NaN },
+        { date: "2026-01-11", deltaFromStartM: NaN, endDepthM: -0.10, snowfallCm: -3 },
+        { date: "2026-01-12" }
+      ]
+    };
+    const proj = tours.projectTourBase10d({ baseDepthM: 0.15, om, aspectLabel: "S" });
+    assert.equal(proj.rawEndM, 0);
+    assert.equal(proj.adjEndM, 0);
+    assert.equal(proj.adjMinM, 0);
+    assert.equal(proj.days[0].snowfallCm, 0);
+    assert.equal(proj.days[0].tMaxC, null);
+    assert.equal(proj.days[0].rainRisk, true);
+    assert.equal(proj.days[1].snowfallCm, 0);
+    assert.equal(proj.days[2].rawBaseM, 0);
+    assert.equal(proj.days[2].adjBaseM, 0);
+  });
+
+  it("falls back to endDepthM when deltaFromStartM is absent", () => {
+    const om = {
+      days: [
+        { date: "2026-01-10", endDepthM: 0.45 },
+        { date: "2026-01-11", endDepthM: 0.35 }
+      ]
+    };
+    const proj = tours.projectTourBase10d({ baseDepthM: 0.40, om, aspectLabel: "N" });
+    assert.ok(Math.abs(proj.days[0].rawDeltaM - 0.05) < 1e-9);
+    assert.ok(Math.abs(proj.days[0].adjDeltaM - 0.05) < 1e-9);
+    assert.ok(Math.abs(proj.days[1].rawDeltaM - (-0.10)) < 1e-9);
+    assert.ok(Math.abs(proj.days[1].adjDeltaM - (-0.072)) < 1e-9);
+  });
+
+  it("handles empty/missing days, om.current.snowDepthM fallback, and missing depth returning null", () => {
+    const emptyProj = tours.projectTourBase10d({ baseDepthM: 0.30, om: { days: [] }, aspectLabel: "N" });
+    assert.equal(emptyProj.rawStartM, 0.30);
+    assert.ok(Math.abs(emptyProj.adjStartM - 0.336) < 1e-9);
+    assert.equal(emptyProj.rawEndM, 0.30);
+    assert.ok(Math.abs(emptyProj.adjEndM - 0.336) < 1e-9);
+    assert.deepEqual(emptyProj.days, []);
+
+    const noOmProj = tours.projectTourBase10d({ baseDepthM: 0.25 });
+    assert.equal(noOmProj.rawStartM, 0.25);
+    assert.equal(noOmProj.adjStartM, 0.25);
+    assert.deepEqual(noOmProj.days, []);
+
+    const fallbackProj = tours.projectTourBase10d({
+      baseDepthM: null,
+      om: { current: { snowDepthM: 0.40 }, days: [] },
+      aspectLabel: "S"
+    });
+    assert.equal(fallbackProj.rawStartM, 0.40);
+    assert.ok(Math.abs(fallbackProj.adjStartM - 0.34) < 1e-9);
+
+    assert.equal(tours.projectTourBase10d({ baseDepthM: null, om: null }), null);
+    assert.equal(tours.projectTourBase10d({ baseDepthM: NaN, om: { days: [] } }), null);
+    assert.equal(tours.projectTourBase10d({ baseDepthM: -0.2, om: { days: [] } }), null);
+    assert.equal(tours.projectTourBase10d(), null);
+  });
+
+  it("integrates with real routes for aspect, elevation freezeBand, and caps at 10 days", () => {
+    const northRoute = data.routes.find(r => r.id === 7897); // Blue Hill - 1, N, 395..613.7 m
+    const southRoute = data.routes.find(r => r.id === 7722); // South Hill - Turbine, S, 455.2..590.9 m
+    const days = Array.from({ length: 12 }, (_, i) => ({
+      date: `2026-01-${String(i + 1).padStart(2, "0")}`,
+      deltaFromStartM: i < 2 ? 0.05 * (i + 1) : 0.10 - 0.03 * (i - 1),
+      snowfallCm: i < 2 ? 5 : 0,
+      rainRisk: i === 4,
+      tMaxC: i < 2 ? -4 : 3,
+      avgFreezeM: i === 0 ? 300 : (i === 1 ? 500 : 800)
+    }));
+    const om = { days };
+
+    const pN = tours.projectTourBase10d({ baseDepthM: 0.60, om, route: northRoute });
+    const pS = tours.projectTourBase10d({ baseDepthM: 0.60, om, route: southRoute });
+
+    assert.equal(pN.aspect.aspect, "N");
+    assert.equal(pS.aspect.aspect, "S");
+    assert.equal(pN.days.length, 10);
+    assert.equal(pN.days[0].freezeBand, "all_snow");
+    assert.equal(pN.days[1].freezeBand, "mixed");
+    assert.equal(pN.days[2].freezeBand, "all_rain");
+    assert.ok(pN.adjEndM > pS.adjEndM);
+
+    // Explicit aspectDeg overrides route.aspectLabel when aspectLabel omitted
+    const pOverride = tours.projectTourBase10d({ baseDepthM: 0.60, om, aspectDeg: 180, route: northRoute });
+    assert.equal(pOverride.aspect.aspect, "S");
+  });
+});
