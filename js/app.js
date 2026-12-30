@@ -3307,6 +3307,32 @@
       updateMapLegend();
     });
 
+    const positionScoutingPopover = () => {
+      const pop = menuEl?.querySelector(".scouting-popover");
+      const mapHead = menuEl?.closest(".map-head");
+      if (!pop || !menuEl?.open || !mapHead) return;
+      pop.style.left = "";
+      pop.style.right = "";
+      pop.style.transform = "";
+      if (window.matchMedia("(max-width: 768px)").matches) return;
+      const headRect = mapHead.getBoundingClientRect();
+      const popRect = pop.getBoundingClientRect();
+      const pad = 10;
+      if (popRect.left < headRect.left + pad) {
+        const shift = (headRect.left + pad) - popRect.left;
+        pop.style.transform = `translateX(${Math.round(shift)}px)`;
+      } else if (popRect.right > headRect.right - pad) {
+        const shift = popRect.right - (headRect.right - pad);
+        pop.style.transform = `translateX(${-Math.round(shift)}px)`;
+      }
+    };
+    menuEl?.addEventListener("toggle", () => {
+      if (menuEl.open) requestAnimationFrame(positionScoutingPopover);
+    });
+    window.addEventListener("resize", () => {
+      if (menuEl?.open) positionScoutingPopover();
+    });
+
     document.addEventListener("click", (e) => {
       if (menuEl && menuEl.open && !menuEl.contains(e.target)) {
         menuEl.open = false;
