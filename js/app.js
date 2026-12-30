@@ -1503,7 +1503,7 @@
     }).filter(Boolean);
 
     const linePath = pts.map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
-    const dots = pts.map(pt => `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.6" fill="#0c141b" stroke="#4de0b2" stroke-width="2"><title>${esc(U.fmtDayShort(pt.date))} projected base: ${pt.dv.toFixed(1)} ${depthUnit()}${esc(pt.rawTip)}</title></circle>`).join("");
+    const dots = pts.map(pt => `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="3.6" fill="var(--bg)" stroke="var(--snodas)" stroke-width="2"><title>${esc(U.fmtDayShort(pt.date))} projected base: ${pt.dv.toFixed(1)} ${depthUnit()}${esc(pt.rawTip)}</title></circle>`).join("");
 
     // SNODAS baseline dashed line
     let snLine = "";
@@ -1737,13 +1737,13 @@
     const nwsDetailHtml = nwsAlerts.length
       ? `<div class="nws-detail-panel">
           <div class="chart-title" style="margin-bottom:0;">
-            <h3 style="color:#ffd7d6;">${weatherGlyphSvg("warning", { size: 15, color: "#f5a623" })} Active NWS Winter Alerts (${nwsAlerts.length})</h3>
+            <h3 style="color:var(--md-on-error-container);">${weatherGlyphSvg("warning", { size: 15, color: "var(--md-on-error-container)" })} Active NWS Winter Alerts (${nwsAlerts.length})</h3>
             <span class="pill pill-bad">${esc(nwsAlerts[0].severity)}</span>
           </div>
           ${nwsAlerts.map(al => `
             <div class="nws-detail-item">
-              <div style="font-weight:600; color:#fff;">${esc(al.event)}${al.expires ? ` <span class="meta-line">· Expires ${esc(new Date(al.expires).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</span>` : ""}</div>
-              <div class="meta-line" style="color:#ffd7d6;">${esc(al.headline)}</div>
+              <div style="font-weight:600; color:var(--md-on-error-container);">${esc(al.event)}${al.expires ? ` <span class="meta-line" style="color:var(--md-on-error-container); opacity:0.85;">· Expires ${esc(new Date(al.expires).toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</span>` : ""}</div>
+              <div class="meta-line" style="color:var(--md-on-error-container);">${esc(al.headline)}</div>
               ${al.description ? `<div class="nws-detail-desc">${esc(al.description)}</div>` : ""}
             </div>`).join("")}
         </div>`
@@ -2762,7 +2762,7 @@
           <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:8px; font-size:12px;">
             <div><span class="meta-line">SNODAS Base</span><br><strong>${esc(depthFromM(sn?.depthM))}</strong></div>
             <div><span class="meta-line">OM Base</span><br><strong>${esc(depthFromM(om.current.snowDepthM))}</strong></div>
-            <div><span class="meta-line">10-Day Snow</span><br><strong style="color:#7ec8f2">${esc(snowFromCm(om.totalSnow10Cm))}</strong></div>
+            <div><span class="meta-line">10-Day Snow</span><br><strong style="color:var(--accent)">${esc(snowFromCm(om.totalSnow10Cm))}</strong></div>
             <div><span class="meta-line">Day-10 Base</span><br><strong>${esc(depthFromM(projectedEndDepthM(om, sn)))}</strong></div>
           </div>
           <button type="button" class="btn btn-primary btn-sm" style="width:100%; justify-content:center;" data-save-pin="1">+ Save This Spot</button>
@@ -3190,7 +3190,7 @@
         const ld = link.isNear && link.place ? state.dataById[link.place.id] : null;
         const sampled = state.tourSamplesById[r.id];
 
-        let liveHtml = `<span style="color:#6f8699;">${link.place ? `${esc(distFromKm(link.distKm))} from ${esc(link.place.name)}` : "Standalone"} · tap to sample</span>`;
+        let liveHtml = `<span style="color:var(--dim);">${link.place ? `${esc(distFromKm(link.distKm))} from ${esc(link.place.name)}` : "Standalone"} · tap to sample</span>`;
         if (sampled?.snodas?.range) {
           const rg = sampled.snodas.range;
           const rngTxt = rg.sameValue
@@ -3736,6 +3736,24 @@
       console.warn("Map failed to initialize:", err);
     }
   }
+
+  // Material Design 3 Light/Dark theme toggle
+  const THEME_KEY = "snowbase_theme_v1";
+  function applyTheme(theme) {
+    const next = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", next === "light" ? "#f6fafe" : "#0f1418");
+    const lbl = document.getElementById("themeToggleLabel");
+    if (lbl) lbl.textContent = next === "light" ? "Dark" : "Light";
+    try { localStorage.setItem(THEME_KEY, next); } catch {}
+  }
+  const savedTheme = (() => { try { return localStorage.getItem(THEME_KEY); } catch { return null; } })();
+  applyTheme(savedTheme || "dark");
+  document.getElementById("themeToggleBtn")?.addEventListener("click", () => {
+    const cur = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+    applyTheme(cur === "light" ? "dark" : "light");
+  });
 
   boot();
 })();
