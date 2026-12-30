@@ -984,10 +984,14 @@
     .day-row.is-expanded .day-chevron {
       transform: rotate(90deg);
     }
+    .day-table-section {
+      min-width: 0;
+    }
     .day-table-hint {
       font-size: 11px;
       color: var(--dim);
-      margin-bottom: 6px;
+      margin: 0 2px 6px;
+      line-height: 1.35;
     }
     .day-hourly-row td {
       padding: 0 8px 10px !important;
@@ -2572,8 +2576,9 @@
           <option value="">All Zones</option>
         </select>
         <select id="toursSort" class="ctrl-select" aria-label="Sort tour routes">
+          <option value="gps_asc" selected>Sort: Distance (GPS) ↑</option>
+          <option value="max_base">Sort: Max Base (Zone) ↓</option>
           <option value="relief">Sort: Relief ↓</option>
-          <option value="gps_asc">Sort: Distance (GPS) ↑</option>
           <option value="elev">Sort: Peak Elev ↓</option>
           <option value="slope">Sort: Steepness (p90) ↓</option>
           <option value="dist">Sort: Route Length ↓</option>

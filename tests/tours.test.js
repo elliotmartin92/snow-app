@@ -61,9 +61,15 @@ describe("routes-data.js export integrity", () => {
   });
 
   it("has consistent, consolidated zones with Pennsylvania ordered last", () => {
-    assert.equal(data.zones.length, 11);
+    assert.equal(data.zones.length, 10);
     assert.equal(data.zones[0].name, "Adirondacks");
     assert.equal(data.zones[data.zones.length - 1].name, "Pennsylvania");
+    assert.equal(data.zones.some(z => z.name === "Sutton Hill"), false, "Sutton Hill should be consolidated into Rochester Parks");
+
+    const sutton = data.routes.find(r => r.id === 7707);
+    assert.ok(sutton, "expected route #7707 (Sutton Hill)");
+    assert.equal(sutton.zone, "Rochester Parks");
+    assert.equal(sutton.zoneColor, "#0d9488");
 
     // Verify route counts and maxReliefM match routes array
     const byZone = new Map();
@@ -468,6 +474,175 @@ describe("groupRoutesByZone gps_asc", () => {
     for (let i = 1; i < groups.length; i++) {
       assert.ok(groups[i - 1].distanceKm <= groups[i].distanceKm);
     }
+  });
+});
+
+describe("filterAndSortRoutes max_base", () => {
+  it("sorts descending by base depth from a plain object, puts invalid/missing last, and tie-breaks by relief then name", () => {
+    const routes = [
+      { id: 1, name: "Shallow", reliefM: 500 },
+      { id: 2, name: "NullDepth", reliefM: 400 },
+      { id: 3, name: "DeepLowRelief", reliefM: 120 },
+      { id: 4, name: "DeepHighRelief", reliefM: 300 },
+      { id: 5, name: "DeepTieB", reliefM: 300 },
+      { id: 6, name: "DeepTieA", reliefM: 300 },
+      { id: 7, name: "NaNDepth", reliefM: 350 },
+      { id: 8, name: "InfDepth", reliefM: 360 },
+      { id: 9, name: "StrDepth", reliefM: 370 },
+      { id: 10, name: "ZeroDepth", reliefM: 100 },
+      { id: 11, name: "Missing", reliefM: 250 }
+    ];
+    const baseDepthByRouteId = {
+      1: 0.25,
+      2: null,
+      3: 0.80,
+      4: 0.80,
+      5: 0.80,
+      6: 0.80,
+      7: NaN,
+      8: Infinity,
+      9: "1.50",
+      10: 0
+    };
+
+    const sorted = tours.filterAndSortRoutes(routes, {
+      sortBy: "max_base",
+      baseDepthByRouteId
+    });
+    assert.deepEqual(
+      sorted.map(r => r.id),
+      [4, 6, 5, 3, 1, 10, 2, 9, 8, 7, 11]
+    );
+  });
+
+  it("supports Map input for baseDepthByRouteId", () => {
+    const routes = [
+      { id: 0, name: "ZeroId", reliefM: 100 },
+      { id: 1, name: "Mid", reliefM: 200 },
+      { id: 2, name: "Missing", reliefM: 400 },
+      { id: 3, name: "Deep", reliefM: 150 }
+    ];
+    const baseMap = new Map([
+      [0, 0.90],
+      [1, 0.45],
+      [3, 0.70]
+    ]);
+
+    const sorted = tours.filterAndSortRoutes(routes, {
+      sortBy: "max_base",
+      baseDepthByRouteId: baseMap
+    });
+    assert.deepEqual(sorted.map(r => r.id), [0, 3, 1, 2]);
+  });
+
+  it("falls back gracefully to relief desc then name asc when baseDepthByRouteId is omitted", () => {
+    const routes = [
+      { id: 1, name: "Beta", reliefM: 200 },
+      { id: 2, name: "Alpha", reliefM: 200 },
+      { id: 3, name: "Tall", reliefM: 350 },
+      { id: 4, name: "Short", reliefM: 100 }
+    ];
+    assert.deepEqual(
+      tours.filterAndSortRoutes(routes, { sortBy: "max_base" }).map(r => r.id),
+      [3, 2, 1, 4]
+    );
+    assert.deepEqual(
+      tours.filterAndSortRoutes(routes, { sortBy: "max_base", baseDepthByRouteId: null }).map(r => r.id),
+      [3, 2, 1, 4]
+    );
+  });
+});
+
+describe("groupRoutesByZone max_base", () => {
+  it("computes maxBaseM, sorts descending with nulls last, and tie-breaks by zoneOrder then name", () => {
+    const routes = [
+      { id: 1, zone: "ShallowZone" },
+      { id: 2, zone: "ShallowZone" },
+      { id: 3, zone: "NullZoneB" },
+      { id: 4, zone: "NullZoneA" },
+      { id: 5, zone: "TieLater" },
+      { id: 6, zone: "TieFirst" },
+      { id: 7, zone: "DeepZone" },
+      { id: 8, zone: "DeepZone" },
+      { id: 9, zone: "ZeroZone" }
+    ];
+    const zoneOrder = ["ShallowZone", "TieFirst", "TieLater", "DeepZone"];
+    const baseDepthByRouteId = {
+      1: 0.15,
+      2: 0.30,
+      3: null,
+      4: NaN,
+      5: 0.65,
+      6: 0.65,
+      7: 0.90,
+      8: 0.40,
+      9: 0
+    };
+
+    const groups = tours.groupRoutesByZone(routes, zoneOrder, {
+      baseDepthByRouteId,
+      sortBy: "max_base"
+    });
+    assert.deepEqual(
+      groups.map(g => g.name),
+      ["DeepZone", "TieFirst", "TieLater", "ShallowZone", "ZeroZone", "NullZoneA", "NullZoneB"]
+    );
+    assert.deepEqual(
+      groups.map(g => g.maxBaseM),
+      [0.90, 0.65, 0.65, 0.30, 0, null, null]
+    );
+
+    // Also supports Map input
+    const mapGroups = tours.groupRoutesByZone(routes, zoneOrder, {
+      baseDepthByRouteId: new Map(Object.entries(baseDepthByRouteId).map(([k, v]) => [Number(k), v])),
+      sortBy: "max_base"
+    });
+    assert.deepEqual(
+      mapGroups.map(g => g.name),
+      ["DeepZone", "TieFirst", "TieLater", "ShallowZone", "ZeroZone", "NullZoneA", "NullZoneB"]
+    );
+    assert.deepEqual(
+      mapGroups.map(g => g.maxBaseM),
+      [0.90, 0.65, 0.65, 0.30, 0, null, null]
+    );
+  });
+
+  it("omits maxBaseM when neither baseDepthByRouteId nor sortBy='max_base' is provided", () => {
+    const routes = [
+      { id: 1, zone: "Alpha" },
+      { id: 2, zone: "Beta" }
+    ];
+    const groups = tours.groupRoutesByZone(routes, ["Beta", "Alpha"]);
+    assert.deepEqual(groups.map(g => g.name), ["Beta", "Alpha"]);
+    for (const g of groups) {
+      assert.equal("maxBaseM" in g, false);
+    }
+
+    // Passing sortBy='max_base' without baseDepthByRouteId attaches maxBaseM: null and preserves zoneOrder
+    const sortOnly = tours.groupRoutesByZone(routes, ["Beta", "Alpha"], { sortBy: "max_base" });
+    assert.deepEqual(sortOnly.map(g => g.name), ["Beta", "Alpha"]);
+    assert.deepEqual(sortOnly.map(g => g.maxBaseM), [null, null]);
+  });
+
+  it("attaches maxBaseM while preserving default zoneOrder when sortBy is not 'max_base'", () => {
+    const routes = [
+      { id: 1, zone: "ShallowFirst" },
+      { id: 2, zone: "DeepSecond" }
+    ];
+    const baseDepthByRouteId = { 1: 0.20, 2: 0.95 };
+
+    const defaultGroups = tours.groupRoutesByZone(routes, ["ShallowFirst", "DeepSecond"], {
+      baseDepthByRouteId
+    });
+    assert.deepEqual(defaultGroups.map(g => g.name), ["ShallowFirst", "DeepSecond"]);
+    assert.deepEqual(defaultGroups.map(g => g.maxBaseM), [0.20, 0.95]);
+
+    const reliefGroups = tours.groupRoutesByZone(routes, ["ShallowFirst", "DeepSecond"], {
+      baseDepthByRouteId,
+      sortBy: "relief"
+    });
+    assert.deepEqual(reliefGroups.map(g => g.name), ["ShallowFirst", "DeepSecond"]);
+    assert.deepEqual(reliefGroups.map(g => g.maxBaseM), [0.20, 0.95]);
   });
 });
 

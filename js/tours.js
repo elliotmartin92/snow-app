@@ -124,6 +124,21 @@
     return Number.isFinite(d) && d <= maxKm;
   }
 
+  function readBaseDepth(baseDepthByRouteId, routeId) {
+    if (!baseDepthByRouteId || routeId == null) return null;
+    let raw;
+    if (baseDepthByRouteId instanceof Map) {
+      if (!baseDepthByRouteId.has(routeId)) return null;
+      raw = baseDepthByRouteId.get(routeId);
+    } else if (typeof baseDepthByRouteId === "object") {
+      if (!Object.prototype.hasOwnProperty.call(baseDepthByRouteId, routeId)) return null;
+      raw = baseDepthByRouteId[routeId];
+    } else {
+      return null;
+    }
+    return typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+  }
+
   function filterAndSortRoutes(routes, opts = {}) {
     const q = String(opts.query || "").trim().toLowerCase();
     const zone = String(opts.zone || "").trim();
@@ -131,6 +146,7 @@
     const onlyRoundTrip = Boolean(opts.onlyRoundTrip);
     const sortBy = String(opts.sortBy || "relief");
     const userLocation = opts.userLocation;
+    const baseDepthByRouteId = opts.baseDepthByRouteId;
 
     const filtered = (routes || []).filter(r => {
       if (!r) return false;
@@ -147,9 +163,26 @@
     const routeDistMap = sortBy === "gps_asc"
       ? new Map(filtered.map(r => [r, getRouteDistanceKm(r, userLocation)]))
       : null;
+    const routeBaseMap = sortBy === "max_base"
+      ? new Map(filtered.map(r => [r, readBaseDepth(baseDepthByRouteId, r.id)]))
+      : null;
 
     return filtered.slice().sort((a, b) => {
       switch (sortBy) {
+        case "max_base": {
+          const ba = routeBaseMap.get(a);
+          const bb = routeBaseMap.get(b);
+          const aHas = ba !== null;
+          const bHas = bb !== null;
+          if (aHas && bHas) {
+            if (bb !== ba) return bb - ba;
+          } else if (aHas !== bHas) {
+            return aHas ? -1 : 1;
+          }
+          const reliefDiff = (b.reliefM ?? 0) - (a.reliefM ?? 0);
+          if (reliefDiff !== 0) return reliefDiff;
+          return String(a.name || "").localeCompare(String(b.name || ""));
+        }
         case "gps_asc": {
           const da = routeDistMap.get(a);
           const db = routeDistMap.get(b);
@@ -262,6 +295,10 @@
       : null;
     const hasUserLocation = Object.prototype.hasOwnProperty.call(options, "userLocation")
       && options.userLocation !== undefined;
+    const hasBaseDepth = Object.prototype.hasOwnProperty.call(options, "baseDepthByRouteId")
+      && options.baseDepthByRouteId !== undefined;
+    const sortByMaxBase = String(options.sortBy || "") === "max_base";
+    const includeMaxBase = hasBaseDepth || sortByMaxBase;
 
     const orderIdx = new Map();
     zoneOrder.forEach((z, i) => {
@@ -293,12 +330,33 @@
       if (hasUserLocation) {
         result.distanceKm = getZoneDistanceKm(centroid, options.userLocation);
       }
+      if (includeMaxBase) {
+        let maxBaseM = null;
+        for (const r of group.routes) {
+          const d = readBaseDepth(options.baseDepthByRouteId, r.id);
+          if (d !== null && (maxBaseM === null || d > maxBaseM)) {
+            maxBaseM = d;
+          }
+        }
+        result.maxBaseM = maxBaseM;
+      }
       return result;
     });
 
     const sortByGps = String(options.sortBy || "") === "gps_asc" && hasUserLocation;
 
     return groups.sort((a, b) => {
+      if (sortByMaxBase) {
+        const ba = a.maxBaseM;
+        const bb = b.maxBaseM;
+        const aHas = Number.isFinite(ba);
+        const bHas = Number.isFinite(bb);
+        if (aHas && bHas) {
+          if (bb !== ba) return bb - ba;
+        } else if (aHas !== bHas) {
+          return aHas ? -1 : 1;
+        }
+      }
       if (sortByGps) {
         const da = a.distanceKm;
         const db = b.distanceKm;

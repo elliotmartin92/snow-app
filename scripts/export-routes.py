@@ -71,6 +71,7 @@ ZONE_OVERRIDES = {
     "Buffalo Ski Club": ("Blue Hill / Buffalo Ski Club", "#0284c7"),
     "Holiday Valley": ("Holiday Valley / Allegany", "#dc2626"),
     "Allegany / Bova": ("Holiday Valley / Allegany", "#dc2626"),
+    "Sutton Hill": ("Rochester Parks", "#0d9488"),
 }
 
 # Out-of-state zones placed after NY zones in display order

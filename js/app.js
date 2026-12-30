@@ -127,7 +127,7 @@
     openTourId: null,
     tourSamplesById: {},
     tourZoneCollapsed: new Set(),
-    toursFilters: { query: "", zone: "", sortBy: "relief", onlyRoundTrip: false, minReliefFt: 0 },
+    toursFilters: { query: "", zone: "", sortBy: "gps_asc", onlyRoundTrip: false, minReliefFt: 0 },
     toursZonesReady: false,
     lastUpdated: null,
     alertStatus: null,
@@ -1852,25 +1852,27 @@
         ${renderFreezeChart(om)}
       </div>
 
-      <div class="day-table-wrap">
-        <div class="day-table-hint">Tap any day to see its hourly forecast (temp, wind speed/gust &amp; direction).</div>
-        <table>
-          <thead>
-            <tr>
-              <th>Day</th>
-              <th>Sky</th>
-              <th class="num">Low / High</th>
-              <th class="num">Snow (OM)</th>
-              <th class="num">SLR Est.</th>
-              <th class="num">End Base</th>
-              <th class="num">Precip</th>
-              <th class="num">Wind</th>
-              <th class="num">Freeze Lvl</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>${daysRows}</tbody>
-        </table>
+      <div class="day-table-section">
+        <div class="day-table-hint">Tap a day for hourly temp &amp; wind.</div>
+        <div class="day-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Day</th>
+                <th>Sky</th>
+                <th class="num">Low / High</th>
+                <th class="num">Snow (OM)</th>
+                <th class="num">SLR Est.</th>
+                <th class="num">End Base</th>
+                <th class="num">Precip</th>
+                <th class="num">Wind</th>
+                <th class="num">Freeze Lvl</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>${daysRows}</tbody>
+          </table>
+        </div>
       </div>
 
       ${camPanelHtml}
@@ -3282,6 +3284,15 @@
     </svg>`;
   }
 
+  function ensureToursGpsIfNeeded() {
+    if (state.toursFilters.sortBy !== "gps_asc" || state.gpsLoading) return;
+    const stale = !state.userLocation || (Date.now() - (state.userLocation.ts || 0)) > GPS_MAX_AGE_MS;
+    if (stale) {
+      requestUserLocation({ silent: true }).catch(() => {}).finally(() => renderTours());
+      if (state.gpsLoading) renderTours();
+    }
+  }
+
   function renderTours() {
     const wrap = document.getElementById("toursWrap");
     if (!wrap || !T) return;
@@ -3322,6 +3333,9 @@
       }
     }
 
+    const sortSel = document.getElementById("toursSort");
+    if (sortSel) sortSel.value = state.toursFilters.sortBy;
+
     const minReliefM = state.toursFilters.minReliefFt * 0.3048;
     const minLbl = document.getElementById("toursMinReliefLbl");
     if (minLbl) {
@@ -3330,18 +3344,32 @@
         : `${Math.round(minReliefM)} m`;
     }
 
+    const projByRouteId = new Map();
+    const baseDepthByRouteId = new Map();
+    for (const r of (R.routes || [])) {
+      const proj = getTourProjection(r);
+      if (proj) {
+        projByRouteId.set(r.id, proj);
+        if (Number.isFinite(proj.adjStartM)) {
+          baseDepthByRouteId.set(r.id, proj.adjStartM);
+        }
+      }
+    }
+
     const filtered = T.filterAndSortRoutes(R.routes || [], {
       query: state.toursFilters.query,
       zone: state.toursFilters.zone,
       sortBy: state.toursFilters.sortBy,
       onlyRoundTrip: state.toursFilters.onlyRoundTrip,
       minReliefM,
-      userLocation: state.userLocation
+      userLocation: state.userLocation,
+      baseDepthByRouteId
     });
     const groups = T.groupRoutesByZone(filtered, R.zones || [], {
       centroidsByZone: zoneCentroids,
       userLocation: state.userLocation,
-      sortBy: state.toursFilters.sortBy
+      sortBy: state.toursFilters.sortBy,
+      baseDepthByRouteId
     });
 
     const summary = document.getElementById("toursSummary");
@@ -3349,7 +3377,10 @@
       const gpsNote = state.toursFilters.sortBy === "gps_asc" && !state.userLocation
         ? (state.gpsLoading ? " · Getting GPS location to sort by distance…" : " · Enable GPS Distance to sort nearest-first")
         : "";
-      summary.textContent = `Showing ${filtered.length} of ${(R.routes || []).length} curated routes across ${groups.length} zones (DEM-enriched · duplicate variants removed)${gpsNote}`;
+      const maxBaseNote = state.toursFilters.sortBy === "max_base" && !filtered.some(r => baseDepthByRouteId.has(r.id))
+        ? " · Snow depth loading or tap routes to sample"
+        : "";
+      summary.textContent = `Showing ${filtered.length} of ${(R.routes || []).length} curated routes across ${groups.length} zones (DEM-enriched · duplicate variants removed)${gpsNote}${maxBaseNote}`;
     }
 
     const list = document.getElementById("toursList");
@@ -3367,7 +3398,7 @@
         const link = getTourLinkedPlace(r);
         const ld = link.isNear && link.place ? state.dataById[link.place.id] : null;
         const sampled = state.tourSamplesById[r.id];
-        const proj = getTourProjection(r);
+        const proj = projByRouteId.get(r.id) || null;
         const gpsDistKm = state.userLocation && typeof T.getRouteDistanceKm === "function"
           ? T.getRouteDistanceKm(r, state.userLocation)
           : null;
@@ -3437,6 +3468,9 @@
       const zoneDistTxt = Number.isFinite(g.distanceKm)
         ? `${distFromKm(g.distanceKm)} · `
         : "";
+      const zoneMaxBaseTxt = state.toursFilters.sortBy === "max_base" && Number.isFinite(g.maxBaseM)
+        ? `base ${depthFromM(g.maxBaseM, 1)} · `
+        : "";
       const zoneDistTitle = g.centroid
         ? `Zone centroid: ${g.centroid.lat.toFixed(4)}, ${g.centroid.lon.toFixed(4)}`
         : "";
@@ -3444,7 +3478,7 @@
         <div class="tours-zone-head" data-zone-toggle="${esc(g.name)}"${zoneDistTitle ? ` title="${esc(zoneDistTitle)}"` : ""}>
           <span class="tours-swatch" style="background:${esc(g.color)}"></span>
           <span class="tours-zone-title">${esc(g.name)}</span>
-          <span class="tours-zone-meta">${esc(zoneDistTxt)}${g.routes.length} ${g.routes.length === 1 ? "route" : "routes"} · max ${esc(elevFromM(maxRelM))} ${collapsed ? "▸" : "▾"}</span>
+          <span class="tours-zone-meta">${esc(zoneDistTxt)}${esc(zoneMaxBaseTxt)}${g.routes.length} ${g.routes.length === 1 ? "route" : "routes"} · max ${esc(elevFromM(maxRelM))} ${collapsed ? "▸" : "▾"}</span>
         </div>
         ${cards}
       </div>`;
@@ -3741,7 +3775,7 @@
   });
   document.getElementById("viewCards").addEventListener("click", () => { state.prefs.view = "cards"; savePrefs(); renderAll(); });
   document.getElementById("viewTable").addEventListener("click", () => { state.prefs.view = "table"; savePrefs(); renderAll(); });
-  document.getElementById("viewTours").addEventListener("click", () => { state.prefs.view = "tours"; savePrefs(); renderAll(); });
+  document.getElementById("viewTours").addEventListener("click", () => { state.prefs.view = "tours"; savePrefs(); renderAll(); ensureToursGpsIfNeeded(); });
 
   document.getElementById("toursSearch").addEventListener("input", (e) => { state.toursFilters.query = e.target.value; renderTours(); });
   document.getElementById("toursZone").addEventListener("change", (e) => { state.toursFilters.zone = e.target.value; renderTours(); });
@@ -3969,6 +4003,9 @@
     renderAll();
     if (state.prefs.sort === "dist_asc" && (!state.userLocation || (Date.now() - (state.userLocation.ts || 0)) > GPS_MAX_AGE_MS)) {
       requestUserLocation({ silent: true }).catch(() => {});
+    }
+    if (state.prefs.view === "tours") {
+      ensureToursGpsIfNeeded();
     }
     refreshAll();
     try {
