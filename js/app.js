@@ -145,6 +145,9 @@
     tourLayerById: new Map(),
     highlightedTourId: null,
     probeMarker: null,
+    activeOverlay: "snodas",
+    activeBasemap: "topo",
+    snodasValidUtc: null,
     snodasOverlay: null,
     radarOverlay: null,
     futureRadar: {
@@ -1015,7 +1018,8 @@
 
         const firstValid = snodasResults.find(s => s?.validTime)?.validTime;
         if (firstValid) {
-          document.getElementById("snodasTimeNote").textContent = `NOAA SNODAS valid ${firstValid} UTC (~1 km grid, cached 1h) · Click anywhere on the map to inspect a spot.`;
+          state.snodasValidUtc = firstValid;
+          updateMapLegend();
         }
 
         if (state.snodasError && !omFromCache) {
@@ -1557,44 +1561,6 @@
     </svg>`;
   }
 
-  function renderHourlyStrip(om) {
-    const hrs = om.hourly48 || [];
-    if (!hrs.length) return "";
-    const cells = hrs.map((h, i) => {
-      const iconSvg = wmoIconSvg(h.code ?? 0, { size: 18 });
-      const isRain = (h.rainMm != null ? h.rainMm > 0.2 : (h.precipMm > 0.2 && h.snowfallCm < 0.05 && (h.tempC ?? 0) > 1));
-      const isSnow = h.snowfallCm >= 0.05;
-      const flWarm = om.elevM != null && h.freezeM != null && h.freezeM > om.elevM + 100;
-      const dayLabel = (i === 0 || String(h.time).endsWith("T00:00"))
-        ? `${String(h.time).slice(5, 10)} `
-        : "";
-      const timeTxt = i === 0 ? "Now" : `${dayLabel}${U.fmtHourShort(h.time)}`;
-      const snowTxt = isSnow ? snowFromCm(h.snowfallCm, 1) : "—";
-      const precipTxt = isRain
-        ? precipFromMm(h.rainMm ?? h.precipMm)
-        : (h.precipProb != null && h.precipProb >= 20 ? `${h.precipProb}%` : "");
-      const flTxt = h.freezeM != null ? `${Math.round(elevNumFromM(h.freezeM)).toLocaleString()}${elevUnit()}` : "—";
-      return `<div class="hour-cell${isSnow ? " is-snow" : isRain ? " is-rain" : ""}" title="${esc(`${h.time} · ${tempFromC(h.tempC)} · Snow ${snowFromCm(h.snowfallCm)} · Precip ${precipFromMm(h.precipMm)} · Freeze ${elevFromM(h.freezeM)}`)}">
-        <div class="hour-time">${esc(timeTxt)}</div>
-        <div class="hour-icon">${iconSvg}</div>
-        <div class="hour-temp">${esc(tempFromC(h.tempC))}</div>
-        <div class="hour-snow">${esc(snowTxt)}</div>
-        ${precipTxt ? `<div class="${isRain ? "hour-rain" : "hour-fl"}">${isRain ? weatherGlyphSvg("droplet", { size: 10 }) : ""}${esc(precipTxt)}</div>` : `<div class="hour-fl">&nbsp;</div>`}
-        <div class="hour-fl${flWarm ? " is-warm" : ""}">${esc(flTxt)}</div>
-      </div>`;
-    }).join("");
-    return `<div class="chart-panel">
-      <div class="chart-title">
-        <h3>Next 48 Hours — Timing &amp; Freezing Level</h3>
-        <div class="legend-inline">
-          <span><i class="dot" style="background:#7ec8f2"></i>Snow hour</span>
-          <span><i class="dot" style="background:#f5a623"></i>Rain / freeze above spot</span>
-        </div>
-      </div>
-      <div class="hourly-scroll">${cells}</div>
-    </div>`;
-  }
-
   // Background scroll lock for dedicated full-screen detail pages
   let savedDetailScrollY = null;
 
@@ -1856,8 +1822,6 @@
         <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--icon)"></span>ICON</div><div class="mval">…</div><div class="msub">Loading…</div></div>
         <div class="model-chip"><div class="mname"><span class="dot" style="background:var(--gem)"></span>GEM</div><div class="mval">…</div><div class="msub">Loading…</div></div>
       </div>
-
-      ${renderHourlyStrip(om)}
 
       <div class="chart-panel">
         <div class="chart-title">
@@ -2210,6 +2174,68 @@
   }
 
   // Map
+  function updateMapLegend() {
+    const rampEl = document.getElementById("mapLegendRamp");
+    const noteEl = document.getElementById("snodasTimeNote");
+    const overlay = state.activeOverlay || "snodas";
+
+    if (rampEl) {
+      if (overlay === "none") {
+        rampEl.innerHTML = `<span>No overlay active</span>`;
+      } else if (overlay === "snodas") {
+        rampEl.innerHTML = `<span>NOAA Snow Depth:</span><span>0</span><span class="ramp-bar" aria-hidden="true"></span><span id="rampMax">${isImp() ? "20+ in" : "50+ cm"}</span>`;
+      } else if (overlay === "radar") {
+        rampEl.innerHTML = `<span>NEXRAD Reflectivity:</span><span>Light</span><span class="ramp-bar ramp-bar-radar" aria-hidden="true"></span><span>Extreme (dBZ)</span>`;
+      } else if (overlay === "future") {
+        if (state.futureRadar.product === "refd") {
+          rampEl.innerHTML = `<span>HRRR Reflectivity:</span><span>Light</span><span class="ramp-bar ramp-bar-radar" aria-hidden="true"></span><span>Heavy</span>`;
+        } else {
+          rampEl.innerHTML = `<span>HRRR Precip Type:</span><span class="precip-chip"><i class="precip-dot precip-rain" aria-hidden="true"></i>Rain</span><span class="precip-chip"><i class="precip-dot precip-mix" aria-hidden="true"></i>Mix</span><span class="precip-chip"><i class="precip-dot precip-snow" aria-hidden="true"></i>Snow</span>`;
+        }
+      }
+    }
+
+    if (noteEl) {
+      if (overlay === "snodas") {
+        noteEl.textContent = state.snodasValidUtc
+          ? `NOAA SNODAS valid ${state.snodasValidUtc} UTC (~1 km grid, cached 1h) · Click anywhere on the map to inspect a spot.`
+          : "Click any point on the map to check live snow depth & save it as a spot.";
+      } else if (overlay === "radar") {
+        noteEl.textContent = "Live IEM NEXRAD composite reflectivity · Click anywhere on the map to inspect a spot.";
+      } else if (overlay === "future") {
+        noteEl.textContent = "HRRR simulated future radar (IEM) · Use Play or the slider above to step through forecast hours.";
+      } else {
+        noteEl.textContent = "Click any point on the map to check live snow depth & save it as a spot.";
+      }
+    }
+  }
+
+  function setBasemap(key) {
+    if (!state.map) return;
+    const target = ["topo", "osm", "dark"].includes(key) ? key : "topo";
+    if (target === state.activeBasemap && state.baseLayers[target] && state.map.hasLayer(state.baseLayers[target])) {
+      return;
+    }
+    ["topo", "osm", "dark"].forEach(k => {
+      const layer = state.baseLayers[k];
+      if (layer && state.map.hasLayer(layer)) state.map.removeLayer(layer);
+    });
+    if (target === "dark") {
+      state.baseLayers.dark = state.addDarkBase();
+    } else if (state.baseLayers[target]) {
+      state.baseLayers[target].addTo(state.map);
+    }
+    state.activeBasemap = target;
+    const btnMap = { topo: "baseTopo", osm: "baseOsm", dark: "baseDark" };
+    Object.entries(btnMap).forEach(([k, id]) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const active = k === target;
+      el.classList.toggle("active", active);
+      el.setAttribute("aria-pressed", String(active));
+    });
+  }
+
   function initMap() {
     if (!window.L) return;
     const map = L.map("map", { scrollWheelZoom: false }).setView([42.68, -77.55], 7);
@@ -2251,12 +2277,24 @@
     };
 
     state.addDarkBase = addDarkBase;
-    state.baseLayers.dark = addDarkBase();
 
     state.baseLayers.topo = L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
       attribution: 'Tiles courtesy of the <a href="https://usgs.gov/" target="_blank" rel="noopener">U.S. Geological Survey</a>',
       maxZoom: 16
     });
+
+    const osmBaseLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+      maxZoom: 19
+    });
+    const hikingTrailsLayer = L.tileLayer("https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png", {
+      attribution: 'Trails: <a href="https://hiking.waymarkedtrails.org/" target="_blank" rel="noopener">Waymarked Trails</a>',
+      maxZoom: 18,
+      opacity: 0.72
+    });
+    state.baseLayers.osm = L.layerGroup([osmBaseLayer, hikingTrailsLayer]);
+
+    setBasemap("topo");
 
     state.markersLayer = L.layerGroup().addTo(map);
     state.toursLayer = L.layerGroup();
@@ -2276,7 +2314,7 @@
 
     let overlayTimer = null;
     const updateSnodasOverlay = () => {
-      const enabled = document.getElementById("toggleSnodas").checked;
+      const enabled = state.activeOverlay === "snodas";
       if (state.snodasOverlay) {
         map.removeLayer(state.snodasOverlay);
         state.snodasOverlay = null;
@@ -2298,7 +2336,7 @@
     radarPane.style.pointerEvents = "none";
 
     const updateRadarOverlay = () => {
-      const enabled = document.getElementById("toggleRadar").checked;
+      const enabled = state.activeOverlay === "radar";
       if (state.radarOverlay) {
         map.removeLayer(state.radarOverlay);
         state.radarOverlay = null;
@@ -2315,7 +2353,6 @@
 
     // Opt-in Future Radar overlay (IEM HRRR simulated reflectivity via cached TMS, lazy-loaded)
     const frBar = document.getElementById("futureRadarBar");
-    const frToggle = document.getElementById("toggleFutureRadar");
     const frPlayBtn = document.getElementById("futureRadarPlayBtn");
     const frSlider = document.getElementById("futureRadarSlider");
     const frTicks = document.getElementById("futureRadarTicks");
@@ -2568,6 +2605,7 @@
       if (nextProd === frState.product) return;
       frState.product = nextProd;
       syncFutureRadarLegend();
+      updateMapLegend();
       if (!frState.enabled) return;
       if (frState.playing) pauseFutureRadar();
       if (!frState.initMetaByProduct[nextProd]) {
@@ -2579,7 +2617,7 @@
     };
 
     const setFutureRadarEnabled = async (enabled) => {
-      if (!FR || !frToggle || !frBar) return;
+      if (!FR || !frBar) return;
       if (!enabled) {
         frState.seq++;
         frState.enabled = false;
@@ -2611,9 +2649,51 @@
       showFutureRadarFrame(frState.index);
     };
 
-    if (frToggle) {
-      frToggle.addEventListener("change", () => setFutureRadarEnabled(frToggle.checked));
-    }
+    const overlayButtons = [
+      { id: "overlayNone", overlay: "none" },
+      { id: "overlaySnodas", overlay: "snodas" },
+      { id: "overlayRadar", overlay: "radar" },
+      { id: "overlayFutureRadar", overlay: "future" }
+    ];
+
+    const setActiveOverlay = (next) => {
+      const target = ["none", "snodas", "radar", "future"].includes(next) ? next : "none";
+      state.activeOverlay = target;
+
+      overlayButtons.forEach(({ id, overlay }) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const active = overlay === target;
+        el.classList.toggle("active", active);
+        el.setAttribute("aria-checked", String(active));
+      });
+
+      if (target !== "snodas") {
+        clearTimeout(overlayTimer);
+        updateSnodasOverlay();
+      }
+      if (target !== "radar") {
+        updateRadarOverlay();
+      }
+      if (target !== "future") {
+        setFutureRadarEnabled(false);
+      }
+
+      if (target === "snodas") {
+        updateSnodasOverlay();
+      } else if (target === "radar") {
+        updateRadarOverlay();
+      } else if (target === "future") {
+        setFutureRadarEnabled(true);
+      }
+
+      updateMapLegend();
+    };
+
+    overlayButtons.forEach(({ id, overlay }) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("click", () => setActiveOverlay(overlay));
+    });
     if (frProdRefp) frProdRefp.addEventListener("click", () => setFutureRadarProduct("refp"));
     if (frProdRefd) frProdRefd.addEventListener("click", () => setFutureRadarProduct("refd"));
     if (frSlider) {
@@ -2653,9 +2733,7 @@
       clearTimeout(overlayTimer);
       overlayTimer = setTimeout(updateSnodasOverlay, 220);
     });
-    document.getElementById("toggleSnodas").addEventListener("change", updateSnodasOverlay);
-    document.getElementById("toggleRadar").addEventListener("change", updateRadarOverlay);
-    updateSnodasOverlay();
+    setActiveOverlay(state.activeOverlay);
 
     // Click anywhere to probe depth + 10-day snow
     map.on("click", async (e) => {
@@ -2875,7 +2953,7 @@
     document.getElementById("viewTours").classList.toggle("active", state.prefs.view === "tours");
     document.getElementById("modelSelect").value = state.prefs.model;
     document.getElementById("sortSelect").value = state.prefs.sort;
-    document.getElementById("rampMax").textContent = isImp() ? "20+ in" : "50+ cm";
+    updateMapLegend();
 
     const cacheBadge = document.getElementById("cacheBadge");
     if (cacheBadge) {
@@ -3035,15 +3113,40 @@
     const wrap = document.getElementById("toursWrap");
     if (!wrap || !T) return;
 
-    // Populate zone selector once
+    if (!state.tourZoneCentroids && typeof T.computeZoneCentroids === "function") {
+      state.tourZoneCentroids = T.computeZoneCentroids(R.routes || []);
+    }
+    const zoneCentroids = state.tourZoneCentroids || {};
+
+    // Populate/update zone selector (preserving selected value so GPS/unit updates refresh distances)
     const zoneSel = document.getElementById("toursZone");
-    if (zoneSel && !state.toursZonesReady) {
+    if (zoneSel) {
+      const prevZone = state.toursFilters.zone || zoneSel.value || "";
       const opts = [`<option value="">All Zones (${(R.routes || []).length})</option>`];
       for (const z of (R.zones || [])) {
-        opts.push(`<option value="${esc(z.name)}">${esc(z.name)} (${z.routeCount})</option>`);
+        const dKm = state.userLocation && typeof T.getZoneDistanceKm === "function"
+          ? T.getZoneDistanceKm(zoneCentroids[z.name], state.userLocation)
+          : null;
+        const dTxt = dKm != null ? ` · ${distFromKm(dKm)}` : "";
+        opts.push(`<option value="${esc(z.name)}">${esc(z.name)} (${z.routeCount})${esc(dTxt)}</option>`);
       }
       zoneSel.innerHTML = opts.join("");
+      zoneSel.value = prevZone;
       state.toursZonesReady = true;
+    }
+
+    const gpsBtn = document.getElementById("toursGpsBtn");
+    if (gpsBtn) {
+      if (state.gpsLoading) {
+        gpsBtn.textContent = "Locating…";
+        gpsBtn.disabled = true;
+      } else if (state.userLocation) {
+        gpsBtn.textContent = "Update GPS";
+        gpsBtn.disabled = false;
+      } else {
+        gpsBtn.textContent = "GPS Distance";
+        gpsBtn.disabled = false;
+      }
     }
 
     const minReliefM = state.toursFilters.minReliefFt * 0.3048;
@@ -3061,7 +3164,10 @@
       onlyRoundTrip: state.toursFilters.onlyRoundTrip,
       minReliefM
     });
-    const groups = T.groupRoutesByZone(filtered, R.zones || []);
+    const groups = T.groupRoutesByZone(filtered, R.zones || [], {
+      centroidsByZone: zoneCentroids,
+      userLocation: state.userLocation
+    });
 
     const summary = document.getElementById("toursSummary");
     if (summary) {
@@ -3120,11 +3226,17 @@
         </article>`;
       }).join("")}</div>`;
 
+      const zoneDistTxt = Number.isFinite(g.distanceKm)
+        ? `${distFromKm(g.distanceKm)} · `
+        : "";
+      const zoneDistTitle = g.centroid
+        ? `Zone centroid: ${g.centroid.lat.toFixed(4)}, ${g.centroid.lon.toFixed(4)}`
+        : "";
       return `<div class="tours-zone">
-        <div class="tours-zone-head" data-zone-toggle="${esc(g.name)}">
+        <div class="tours-zone-head" data-zone-toggle="${esc(g.name)}"${zoneDistTitle ? ` title="${esc(zoneDistTitle)}"` : ""}>
           <span class="tours-swatch" style="background:${esc(g.color)}"></span>
           <span class="tours-zone-title">${esc(g.name)}</span>
-          <span class="tours-zone-meta">${g.routes.length} ${g.routes.length === 1 ? "route" : "routes"} · max ${esc(elevFromM(maxRelM))} ${collapsed ? "▸" : "▾"}</span>
+          <span class="tours-zone-meta">${esc(zoneDistTxt)}${g.routes.length} ${g.routes.length === 1 ? "route" : "routes"} · max ${esc(elevFromM(maxRelM))} ${collapsed ? "▸" : "▾"}</span>
         </div>
         ${cards}
       </div>`;
@@ -3407,6 +3519,11 @@
   document.getElementById("toursSort").addEventListener("change", (e) => { state.toursFilters.sortBy = e.target.value; renderTours(); });
   document.getElementById("toursOnlyRT").addEventListener("change", (e) => { state.toursFilters.onlyRoundTrip = e.target.checked; renderTours(); });
   document.getElementById("toursMinRelief").addEventListener("input", (e) => { state.toursFilters.minReliefFt = Number(e.target.value) || 0; renderTours(); });
+  document.getElementById("toursGpsBtn")?.addEventListener("click", async () => {
+    renderTours();
+    await requestUserLocation().catch(() => {});
+    renderTours();
+  });
   document.getElementById("closeTourDetailBtn").addEventListener("click", () => closeTourDetail());
   document.getElementById("tourShowOnMapBtn").addEventListener("click", () => { if (state.openTourId) focusTourOnMap(state.openTourId); });
 
@@ -3446,21 +3563,9 @@
     });
   });
 
-  document.getElementById("baseDark").addEventListener("click", () => {
-    if (!state.map) return;
-    if (state.baseLayers.topo && state.map.hasLayer(state.baseLayers.topo)) state.map.removeLayer(state.baseLayers.topo);
-    if (state.baseLayers.dark && state.map.hasLayer(state.baseLayers.dark)) return;
-    state.baseLayers.dark = state.addDarkBase();
-    document.getElementById("baseDark").classList.add("active");
-    document.getElementById("baseTopo").classList.remove("active");
-  });
-  document.getElementById("baseTopo").addEventListener("click", () => {
-    if (!state.map) return;
-    if (state.baseLayers.dark && state.map.hasLayer(state.baseLayers.dark)) state.map.removeLayer(state.baseLayers.dark);
-    if (!state.map.hasLayer(state.baseLayers.topo)) state.baseLayers.topo.addTo(state.map);
-    document.getElementById("baseTopo").classList.add("active");
-    document.getElementById("baseDark").classList.remove("active");
-  });
+  document.getElementById("baseTopo").addEventListener("click", () => setBasemap("topo"));
+  document.getElementById("baseOsm").addEventListener("click", () => setBasemap("osm"));
+  document.getElementById("baseDark").addEventListener("click", () => setBasemap("dark"));
 
   document.getElementById("closeDetailBtn").addEventListener("click", () => closeDetail());
   document.getElementById("detailShowOnMapBtn").addEventListener("click", () => {

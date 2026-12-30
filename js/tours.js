@@ -84,7 +84,75 @@
     });
   }
 
-  function groupRoutesByZone(routes, zoneOrder = []) {
+  function getRouteMidpoint(route) {
+    if (!route) return null;
+    if (
+      Array.isArray(route.basePt) &&
+      Array.isArray(route.topPt) &&
+      Number.isFinite(route.basePt[0]) &&
+      Number.isFinite(route.basePt[1]) &&
+      Number.isFinite(route.topPt[0]) &&
+      Number.isFinite(route.topPt[1])
+    ) {
+      return {
+        lat: 0.5 * (route.basePt[0] + route.topPt[0]),
+        lon: 0.5 * (route.basePt[1] + route.topPt[1])
+      };
+    }
+    const first = route.latlngs?.[0];
+    if (Array.isArray(first) && Number.isFinite(first[0]) && Number.isFinite(first[1])) {
+      return { lat: first[0], lon: first[1] };
+    }
+    return null;
+  }
+
+  function computeZoneCentroids(routes) {
+    const accum = new Map();
+    for (const r of (routes || [])) {
+      if (!r || !r.zone) continue;
+      const mid = getRouteMidpoint(r);
+      if (!mid) continue;
+      if (!accum.has(r.zone)) {
+        accum.set(r.zone, { sumLat: 0, sumLon: 0, count: 0 });
+      }
+      const entry = accum.get(r.zone);
+      entry.sumLat += mid.lat;
+      entry.sumLon += mid.lon;
+      entry.count += 1;
+    }
+    const out = {};
+    for (const [zone, entry] of accum.entries()) {
+      out[zone] = {
+        lat: entry.sumLat / entry.count,
+        lon: entry.sumLon / entry.count,
+        count: entry.count
+      };
+    }
+    return out;
+  }
+
+  function getZoneDistanceKm(centroid, userLocation) {
+    if (
+      !centroid ||
+      !userLocation ||
+      !Number.isFinite(centroid.lat) ||
+      !Number.isFinite(centroid.lon) ||
+      !Number.isFinite(userLocation.lat) ||
+      !Number.isFinite(userLocation.lon)
+    ) {
+      return null;
+    }
+    return haversineKm(userLocation.lat, userLocation.lon, centroid.lat, centroid.lon);
+  }
+
+  function groupRoutesByZone(routes, zoneOrder = [], opts = {}) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const overrideCentroids = options.centroidsByZone && typeof options.centroidsByZone === "object"
+      ? options.centroidsByZone
+      : null;
+    const hasUserLocation = Object.prototype.hasOwnProperty.call(options, "userLocation")
+      && options.userLocation !== undefined;
+
     const orderIdx = new Map();
     zoneOrder.forEach((z, i) => {
       const name = typeof z === "string" ? z : z?.name;
@@ -102,7 +170,23 @@
       }
       map.get(r.zone).routes.push(r);
     }
-    return Array.from(map.values()).sort((a, b) => {
+
+    const groups = Array.from(map.values()).map(group => {
+      const override = overrideCentroids?.[group.name];
+      const centroid = override && Number.isFinite(override.lat) && Number.isFinite(override.lon)
+        ? override
+        : (computeZoneCentroids(group.routes)[group.name] || null);
+      const result = {
+        ...group,
+        centroid
+      };
+      if (hasUserLocation) {
+        result.distanceKm = getZoneDistanceKm(centroid, options.userLocation);
+      }
+      return result;
+    });
+
+    return groups.sort((a, b) => {
       const ia = orderIdx.has(a.name) ? orderIdx.get(a.name) : 999;
       const ib = orderIdx.has(b.name) ? orderIdx.get(b.name) : 999;
       if (ia !== ib) return ia - ib;
@@ -229,6 +313,8 @@
     findNearestPlace,
     isNearSavedPlace,
     filterAndSortRoutes,
+    computeZoneCentroids,
+    getZoneDistanceKm,
     groupRoutesByZone,
     routeBaseContext,
     evaluateFreezeBand,
