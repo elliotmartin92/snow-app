@@ -11,6 +11,15 @@
   const NEAR_PLACE_MAX_KM = 25;
   const MULTI_PIXEL_SPAN_KM = 1.0;
   const COMPASS_8 = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  // Approximate mid-latitude NY (~42-44°N) clear-sky daily shortwave radiation (MJ/m²/day) by month (1..12)
+  const CLEAR_SKY_MJ_BY_MONTH = Object.freeze([
+    0, 8.5, 12.0, 17.5, 22.5, 26.5, 28.5, 27.5, 24.0, 18.5, 13.0, 9.0, 7.8
+  ]);
+  const DEFAULT_CLEAR_SKY_MJ = 9.0;
+  const DEFAULT_SUN_RATIO = 0.7;
+  const DEFAULT_DYNAMIC_PACK_CM = 40;
+  const DYNAMIC_MULT_MIN = 0.55;
+  const DYNAMIC_MULT_MAX = 1.35;
 
   const ASPECT_SNOW_FACTORS = Object.freeze({
     N: Object.freeze({
@@ -510,13 +519,191 @@
     return { ...ASPECT_SNOW_FACTORS.UNKNOWN };
   }
 
+  function clamp(v, lo, hi) {
+    return Math.min(hi, Math.max(lo, v));
+  }
+
+  function clearSkyRefMjForDate(dateStr) {
+    if (typeof dateStr !== "string") return DEFAULT_CLEAR_SKY_MJ;
+    const m = /^(\d{4})-(\d{2})-\d{2}/.exec(dateStr.trim());
+    if (!m) return DEFAULT_CLEAR_SKY_MJ;
+    const month = Number(m[2]);
+    if (!Number.isInteger(month) || month < 1 || month > 12) return DEFAULT_CLEAR_SKY_MJ;
+    return CLEAR_SKY_MJ_BY_MONTH[month];
+  }
+
+  function computeSunRatio(shortwaveMj, dateStr) {
+    if (!Number.isFinite(shortwaveMj)) return DEFAULT_SUN_RATIO;
+    return clamp(shortwaveMj / clearSkyRefMjForDate(dateStr), 0.25, 1.0);
+  }
+
+  function round3(v) {
+    return Math.round(v * 1000) / 1000;
+  }
+
+  /**
+   * Compute a bounded 14-day dynamic solar/melt aspect factor anchored to SNODAS.
+   * Fresh snow dilutes prior divergence; diffuse cloudy melt weakens aspect spread;
+   * complete meltout resets prior bias cleanly.
+   */
+  function computeDynamicAspectFactor(aspectLabel, aspectDeg, pastDays, opts = {}) {
+    const base = getAspectSnowFactor(aspectLabel, aspectDeg);
+    const validDays = Array.isArray(pastDays)
+      ? pastDays.filter(d => d && typeof d === "object")
+      : [];
+
+    if (validDays.length === 0) {
+      return {
+        ...base,
+        staticBaselineMult: base.baselineMult,
+        staticMeltMult: base.meltMult,
+        mode: "static",
+        reason: "No recent history (using static factor)",
+        thawDays: 0,
+        sunnyThawDays: 0,
+        recentSnowCm: 0,
+        daysUsed: 0
+      };
+    }
+
+    // Sort chronologically oldest -> newest when ISO date strings are present
+    const sorted = validDays.slice().sort((a, b) => {
+      const da = typeof a.date === "string" ? a.date : "";
+      const db = typeof b.date === "string" ? b.date : "";
+      if (da && db) return da.localeCompare(db);
+      return 0;
+    });
+    const days = sorted.slice(-14);
+
+    let bias = 0;
+    let thawDays = 0;
+    let sunnyThawDays = 0;
+    let recentSnowCm = 0;
+    let packCm = (Number.isFinite(opts?.baseDepthM) && opts.baseDepthM > 0)
+      ? Math.max(10, opts.baseDepthM * 100)
+      : DEFAULT_DYNAMIC_PACK_CM;
+    const isNeutral = base.aspect === "E" || base.aspect === "W" || base.aspect === "mixed";
+
+    for (let i = 0; i < days.length; i++) {
+      const d = days[i];
+      const sf = Number.isFinite(d.snowfallCm) ? Math.max(0, d.snowfallCm) : 0;
+      const pr = Number.isFinite(d.precipMm) ? Math.max(0, d.precipMm) : 0;
+      const tMax = Number.isFinite(d.tMaxC) ? d.tMaxC : null;
+      const tMin = Number.isFinite(d.tMinC) ? d.tMinC : null;
+      const tMean = (tMax != null && tMin != null)
+        ? 0.5 * (tMax + tMin)
+        : (tMax != null ? tMax - 2 : null);
+      const sunRatio = computeSunRatio(d.shortwaveMj, d.date);
+
+      if (sf > 0) {
+        const oldShare = packCm / (packCm + sf);
+        bias *= oldShare;
+        packCm += sf;
+        if (i >= days.length - 3) recentSnowCm += sf;
+      }
+
+      const ddm = (tMean != null && tMean > 0) ? tMean * 0.9 : 0;
+      const warmRad = (tMax != null && tMax > -1.0)
+        ? Math.max(0, tMax + 1.0) * 0.35 * sunRatio
+        : 0;
+      const snowWaterMm = sf * (10 / 7);
+      const liquidMm = Math.max(0, pr - snowWaterMm);
+      const rainMelt = (tMax != null && tMax > 1.0 && liquidMm >= 1.5)
+        ? Math.min(3.5, liquidMm * 0.22)
+        : 0;
+      const meltCm = ddm + warmRad + rainMelt;
+
+      if (meltCm >= 0.8) {
+        thawDays++;
+        if (sunRatio >= 0.55) sunnyThawDays++;
+      }
+
+      if (!isNeutral && meltCm > 0 && packCm > 0) {
+        const effMeltMult = 1 + (base.meltMult - 1) * sunRatio;
+        const meltFrac = Math.min(1.0, meltCm / Math.max(6, packCm));
+        bias += meltFrac * (1 - effMeltMult) * 1.15;
+        packCm = Math.max(0, packCm - meltCm);
+        if (packCm <= 0.1) bias = 0;
+      }
+    }
+
+    const roundedRecentSnowCm = Math.round(recentSnowCm * 10) / 10;
+
+    if (isNeutral) {
+      const reason = "Neutral aspect exposure";
+      return {
+        ...base,
+        baselineMult: 1.0,
+        meltMult: 1.0,
+        tone: "neutral",
+        label: `${base.label} · 14d dynamic`,
+        summary: `${base.aspect}-facing (14d): neutral base, 1.00× melt — ${reason}`,
+        staticBaselineMult: base.baselineMult,
+        staticMeltMult: base.meltMult,
+        mode: "dynamic",
+        reason,
+        thawDays,
+        sunnyThawDays,
+        recentSnowCm: roundedRecentSnowCm,
+        daysUsed: days.length
+      };
+    }
+
+    const baselineMult = round3(clamp(1 + bias, DYNAMIC_MULT_MIN, DYNAMIC_MULT_MAX));
+    const isMinimal = Math.abs(baselineMult - 1) < 0.03;
+
+    let reason;
+    if (isMinimal) {
+      reason = (recentSnowCm >= 5 && thawDays > 0)
+        ? "Recent snow reset sun divergence"
+        : "Fresh/cold pack — minimal sun divergence";
+    } else if (baselineMult > 1) {
+      reason = sunnyThawDays >= 2
+        ? "Sunny thaw history — shaded slope retained more"
+        : "Thaw history — shaded slope retained more";
+    } else {
+      reason = sunnyThawDays >= 2
+        ? "Sunny thaw history — sun-exposed loss"
+        : "Thaw history — sun-exposed loss";
+    }
+
+    const pct = Math.round((baselineMult - 1) * 100);
+    const pctStr = (isMinimal || pct === 0)
+      ? "neutral"
+      : (pct > 0 ? `+${pct}%` : `−${Math.abs(pct)}%`);
+    const label = `${pctStr === "neutral"
+      ? "Minimal divergence"
+      : (baselineMult > 1 ? `Shaded (${pctStr} base)` : `Sun-exposed (${pctStr} base)`)} · 14d dynamic`;
+    const summary = `${base.aspect}-facing (14d): ${pctStr} base, ${base.meltMult.toFixed(2)}× melt — ${reason}`;
+    const tone = isMinimal ? "neutral" : (baselineMult > 1 ? "good" : "warn");
+
+    return {
+      ...base,
+      baselineMult,
+      meltMult: base.meltMult,
+      tone,
+      label,
+      summary,
+      staticBaselineMult: base.baselineMult,
+      staticMeltMult: base.meltMult,
+      mode: "dynamic",
+      reason,
+      thawDays,
+      sunnyThawDays,
+      recentSnowCm: roundedRecentSnowCm,
+      daysUsed: days.length
+    };
+  }
+
   /**
    * Project a tour's 10-day snowpack/base depth (m) using an aspect-adjusted
    * baseline and melt multiplier. Positive accumulation days are never inflated.
+   * When pastDays is supplied, uses computeDynamicAspectFactor and weights forecast
+   * melt days by day.shortwaveMj when finite.
    * Returns null if neither baseDepthM nor om.current.snowDepthM is finite and >= 0.
    */
   function projectTourBase10d(opts = {}) {
-    const { baseDepthM, om, aspectLabel, aspectDeg, route } = opts && typeof opts === "object" ? opts : {};
+    const { baseDepthM, om, aspectLabel, aspectDeg, route, pastDays } = opts && typeof opts === "object" ? opts : {};
 
     let rawStartM = null;
     if (Number.isFinite(baseDepthM) && baseDepthM >= 0) {
@@ -526,14 +713,21 @@
     }
     if (rawStartM === null) return null;
 
-    let aspect;
+    let resolvedLabel = null;
+    let resolvedDeg = undefined;
     if (typeof aspectLabel === "string" && aspectLabel.trim()) {
-      aspect = getAspectSnowFactor(aspectLabel, aspectDeg);
+      resolvedLabel = aspectLabel;
+      resolvedDeg = aspectDeg;
     } else if (Number.isFinite(aspectDeg)) {
-      aspect = getAspectSnowFactor(null, aspectDeg);
+      resolvedDeg = aspectDeg;
     } else {
-      aspect = getAspectSnowFactor(route?.aspectLabel, route?.aspectDeg);
+      resolvedLabel = route?.aspectLabel;
+      resolvedDeg = route?.aspectDeg;
     }
+
+    const aspect = (Array.isArray(pastDays) && pastDays.length > 0)
+      ? computeDynamicAspectFactor(resolvedLabel, resolvedDeg, pastDays, { baseDepthM: rawStartM })
+      : getAspectSnowFactor(resolvedLabel, resolvedDeg);
 
     const adjStartM = rawStartM * aspect.baselineMult;
     const inputDays = Array.isArray(om?.days) ? om.days.slice(0, 10) : [];
@@ -562,7 +756,10 @@
         prevRawOmDelta = clampedEnd - rawStartM;
       }
 
-      const adjDeltaM = rawDeltaM < 0 ? rawDeltaM * aspect.meltMult : rawDeltaM;
+      const effMeltMult = Number.isFinite(day.shortwaveMj)
+        ? 1 + (aspect.meltMult - 1) * computeSunRatio(day.shortwaveMj, day.date)
+        : aspect.meltMult;
+      const adjDeltaM = rawDeltaM < 0 ? rawDeltaM * effMeltMult : rawDeltaM;
       rawBaseM = Math.max(0, rawBaseM + rawDeltaM);
       adjBaseM = Math.max(0, adjBaseM + adjDeltaM);
 
@@ -615,6 +812,7 @@
     groupRoutesByZone,
     routeBaseContext,
     getAspectSnowFactor,
+    computeDynamicAspectFactor,
     projectTourBase10d,
     evaluateFreezeBand,
     getSnodasSamplePoints,

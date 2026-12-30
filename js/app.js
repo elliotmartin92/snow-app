@@ -16,6 +16,7 @@
   const SNODAS_CACHE_KEY = "snowbase_snodas_cache_v1";
   const RESORT_CACHE_KEY = "snowbase_resort_cache_v1";
   const NWS_CACHE_KEY = "snowbase_nws_cache_v1";
+  const ASPECT_HIST_CACHE_KEY = "snowbase_aspect_hist_v1";
   const GPS_CACHE_KEY = "snowbase_gps_v1";
   const CUSTOM_TOURS_KEY = "snowbase_custom_tours_v1";
 
@@ -33,6 +34,7 @@
   const RESORT_REFRESH_COOLDOWN_MS = 10 * 60 * 1000; // 10 min manual cooldown
   const RESORT_ERR_TTL_MS = 15 * 60 * 1000;          // 15 min error backoff
   const NWS_TTL_MS = 15 * 60 * 1000;                 // 15 min active alerts cache
+  const ASPECT_HIST_TTL_MS = 3 * 60 * 60 * 1000;     // 3 hr past solar/melt aspect history
   const GPS_MAX_AGE_MS = 15 * 60 * 1000;             // 15 min cached GPS fix
 
   const nativeBridge = (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.SnowBaseNative)
@@ -332,7 +334,7 @@
   }
 
   // In-memory backing store so frequent cache lookups avoid repeated JSON.parse/stringify
-  const cacheMem = { om: null, snodas: null, nws: null, resort: null };
+  const cacheMem = { om: null, snodas: null, nws: null, resort: null, aspectHist: null };
   function readCacheMap(memKey, storageKey) {
     if (cacheMem[memKey] && typeof cacheMem[memKey] === "object") return cacheMem[memKey];
     const parsed = readJsonStorage(storageKey, {});
@@ -596,7 +598,7 @@
     url.searchParams.set("longitude", lons);
     url.searchParams.set("current", "temperature_2m,snow_depth,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code");
     url.searchParams.set("hourly", "snowfall,snow_depth,freezing_level_height,temperature_2m,precipitation,rain,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m");
-    url.searchParams.set("daily", "weather_code,temperature_2m_max,temperature_2m_min,snowfall_sum,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,sunrise,sunset");
+    url.searchParams.set("daily", "weather_code,temperature_2m_max,temperature_2m_min,snowfall_sum,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,shortwave_radiation_sum,sunrise,sunset");
     url.searchParams.set("past_days", "1");
     url.searchParams.set("forecast_days", String(FORECAST_DAYS));
     url.searchParams.set("timezone", "auto");
@@ -611,6 +613,124 @@
     return model === "ensemble"
       ? M.processEnsembleBatch(raw, ENSEMBLE_MODELS)
       : M.processOpenMeteo(raw);
+  }
+
+  // 14-day solar/melt aspect history cache (3h TTL, capped at 40 entries)
+  function aspectHistCacheKey(lat, lon) {
+    return `${lat.toFixed(4)},${lon.toFixed(4)}`;
+  }
+
+  function getCachedAspectHistory(lat, lon, { allowStale = false } = {}) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const entry = readCacheMap("aspectHist", ASPECT_HIST_CACHE_KEY)[aspectHistCacheKey(lat, lon)];
+    if (!entry || !entry.ts || !Array.isArray(entry.days)) return null;
+    const isExpired = (Date.now() - entry.ts) > ASPECT_HIST_TTL_MS;
+    if (isExpired && !allowStale) return null;
+    return { ts: entry.ts, days: entry.days, cached: true, stale: isExpired };
+  }
+
+  function setCachedAspectHistoryBatch(places, rawArr) {
+    if (!Array.isArray(places) || !Array.isArray(rawArr) || typeof M.parseAspectHistory !== "function") return;
+    const cache = readCacheMap("aspectHist", ASPECT_HIST_CACHE_KEY);
+    const now = Date.now();
+    let changed = false;
+    places.forEach((p, idx) => {
+      if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon) || !rawArr[idx]) return;
+      const days = M.parseAspectHistory(rawArr[idx]);
+      if (!days.length) return;
+      cache[aspectHistCacheKey(p.lat, p.lon)] = { ts: now, days };
+      changed = true;
+    });
+    if (!changed) return;
+    const keys = Object.keys(cache);
+    if (keys.length > 40) {
+      keys.sort((a, b) => (cache[a].ts || 0) - (cache[b].ts || 0))
+        .slice(0, keys.length - 40)
+        .forEach(k => delete cache[k]);
+    }
+    writeCacheMap("aspectHist", ASPECT_HIST_CACHE_KEY, cache);
+  }
+
+  async function fetchAspectHistoryBatch(places, { force = false } = {}) {
+    const out = new Map();
+    if (!Array.isArray(places) || !places.length || typeof M.parseAspectHistory !== "function") return out;
+
+    const toFetch = [];
+    const seenKeys = new Set();
+    for (const p of places) {
+      if (!p || !Number.isFinite(p.lat) || !Number.isFinite(p.lon)) continue;
+      const key = aspectHistCacheKey(p.lat, p.lon);
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      if (!force) {
+        const cached = getCachedAspectHistory(p.lat, p.lon, { allowStale: false });
+        if (cached) {
+          out.set(key, cached);
+          continue;
+        }
+      }
+      toFetch.push({ lat: p.lat, lon: p.lon, key });
+    }
+
+    if (!toFetch.length) return out;
+
+    const url = new URL("https://api.open-meteo.com/v1/forecast");
+    url.searchParams.set("latitude", toFetch.map(p => p.lat.toFixed(4)).join(","));
+    url.searchParams.set("longitude", toFetch.map(p => p.lon.toFixed(4)).join(","));
+    url.searchParams.set("daily", "temperature_2m_max,temperature_2m_min,snowfall_sum,precipitation_sum,shortwave_radiation_sum");
+    url.searchParams.set("past_days", "14");
+    url.searchParams.set("forecast_days", "1");
+    url.searchParams.set("timezone", "auto");
+    url.searchParams.set("models", "best_match");
+
+    try {
+      const text = await httpGetText(url.toString(), 9000);
+      const json = JSON.parse(text);
+      const rawArr = Array.isArray(json) ? json : [json];
+      setCachedAspectHistoryBatch(toFetch, rawArr);
+      const now = Date.now();
+      toFetch.forEach((p, idx) => {
+        const days = rawArr[idx] ? M.parseAspectHistory(rawArr[idx]) : [];
+        if (days.length) {
+          out.set(p.key, { ts: now, days, cached: false, stale: false });
+        } else {
+          const stale = getCachedAspectHistory(p.lat, p.lon, { allowStale: true });
+          if (stale) out.set(p.key, stale);
+        }
+      });
+    } catch (err) {
+      console.warn("Aspect history fetch failed:", err);
+      toFetch.forEach(p => {
+        const stale = getCachedAspectHistory(p.lat, p.lon, { allowStale: true });
+        if (stale) out.set(p.key, stale);
+      });
+    }
+    return out;
+  }
+
+  function refreshAspectHistoryInBackground(places, { force = false } = {}) {
+    if (!Array.isArray(places) || !places.length) return;
+    const needed = force
+      ? places
+      : places.filter(p => !getCachedAspectHistory(p.lat, p.lon, { allowStale: false }));
+    if (!needed.length) return;
+    fetchAspectHistoryBatch(needed, { force }).then(histMap => {
+      let updated = false;
+      needed.forEach(p => {
+        const entry = histMap.get(aspectHistCacheKey(p.lat, p.lon));
+        if (entry?.days?.length && state.dataById[p.id]) {
+          state.dataById[p.id].aspectHistory = entry.days;
+          updated = true;
+        }
+      });
+      if (updated) {
+        scheduleRender();
+        if (state.openTourId != null) {
+          const r = getTourById(state.openTourId);
+          if (r) renderTourDetailBody(r);
+        }
+      }
+    }).catch(() => {});
   }
 
   // SNODAS cache — keeps stale entries beyond 60-min TTL as fallback on NOAA errors
@@ -1018,11 +1138,13 @@
           ? (state.dataById[p.id]?.resort || cachedRp || { loading: !skipSnodas, sourceUrl: RESORT_SOURCES[reportKey].pageUrl })
           : null;
         const cachedNws = getCachedNws(p.lat, p.lon, { allowStale: true }) || [];
+        const cachedAspectHist = getCachedAspectHistory(p.lat, p.lon, { allowStale: true })?.days || null;
         state.dataById[p.id] = {
           om,
           snodas: prevSnodas,
           resort: prevResort,
           nwsAlerts: state.dataById[p.id]?.nwsAlerts || cachedNws,
+          aspectHistory: state.dataById[p.id]?.aspectHistory || cachedAspectHist,
           model: state.prefs.model,
           omCachedTs: omFromCache ? oldestCacheTs : null
         };
@@ -1030,6 +1152,7 @@
       state.lastUpdated = omFromCache ? new Date(oldestCacheTs) : new Date();
       state.modelCompareCache = {};
       flushRender({ updateDetail: Boolean(state.openDetailId) });
+      refreshAspectHistoryInBackground(state.places, { force: forceSnodas });
 
       if (!skipSnodas) {
         // Resort reports in parallel (batched render)
@@ -3616,7 +3739,13 @@
     }
     if (baseDepthM == null) return null;
 
-    const proj = T.projectTourBase10d({ baseDepthM, om, route });
+    const mid = getTourMidpoint(route);
+    const pastDays = (Array.isArray(sampled?.aspectHistory) && sampled.aspectHistory.length ? sampled.aspectHistory : null)
+      || (Array.isArray(ld?.aspectHistory) && ld.aspectHistory.length ? ld.aspectHistory : null)
+      || getCachedAspectHistory(mid.lat, mid.lon, { allowStale: true })?.days
+      || null;
+
+    const proj = T.projectTourBase10d({ baseDepthM, om, route, pastDays });
     if (!proj) return null;
     return {
       ...proj,
@@ -3972,20 +4101,24 @@
           const deltaTxt = signedDepthFromM(proj.adjDelta10M, 1);
           const aspPct = Math.round((proj.aspect.baselineMult - 1) * 100);
           const aspTag = aspPct === 0 ? `${proj.aspect.aspect || "Neutral"}` : `${proj.aspect.aspect} ${aspPct > 0 ? "+" : ""}${aspPct}%`;
-          base10Html = `<div class="tour-card-base" title="${esc(`${proj.aspect.summary} · Baseline: ${proj.baseSource}`)}">
+          const isDyn = proj.aspect.mode === "dynamic";
+          const tip = [proj.aspect.summary, isDyn && proj.aspect.reason ? proj.aspect.reason : "", `Baseline: ${proj.baseSource}`].filter(Boolean).join(" · ");
+          base10Html = `<div class="tour-card-base" title="${esc(tip)}">
             <div class="tour-card-base-copy">
               <div class="tour-card-base-val">${esc(depthFromM(proj.adjStartM, 1))} → ${esc(depthFromM(proj.adjEndM, 1))} <span class="${deltaCls}">(${esc(deltaTxt)})</span></div>
-              <div class="tour-card-base-meta">Est. 10d base · ${esc(aspTag)}</div>
+              <div class="tour-card-base-meta">Est. 10d base · ${esc(aspTag)}${isDyn ? " · 14d" : ""}</div>
             </div>
             ${renderTourBaseSparkline(proj)}
           </div>`;
         } else if (proj) {
           const aspPct = Math.round((proj.aspect.baselineMult - 1) * 100);
           const aspTag = aspPct === 0 ? `${proj.aspect.aspect || "Neutral"}` : `${proj.aspect.aspect} ${aspPct > 0 ? "+" : ""}${aspPct}%`;
-          base10Html = `<div class="tour-card-base" title="${esc(`${proj.aspect.summary} · Baseline: ${proj.baseSource}`)}">
+          const isDyn = proj.aspect.mode === "dynamic";
+          const tip = [proj.aspect.summary, isDyn && proj.aspect.reason ? proj.aspect.reason : "", `Baseline: ${proj.baseSource}`].filter(Boolean).join(" · ");
+          base10Html = `<div class="tour-card-base" title="${esc(tip)}">
             <div class="tour-card-base-copy">
               <div class="tour-card-base-val">Est. base: ${esc(depthFromM(proj.adjStartM, 1))}</div>
-              <div class="tour-card-base-meta">${esc(aspTag)} · tap for 10d forecast</div>
+              <div class="tour-card-base-meta">${esc(aspTag)}${isDyn ? " · 14d" : ""} · tap for 10d forecast</div>
             </div>
           </div>`;
         }
@@ -4145,9 +4278,14 @@
             .then(arr => processOmPayload(arr[0], state.prefs.model))
             .catch(() => null)
         : Promise.resolve(null);
+      const aspectHistPromise = needOm
+        ? fetchAspectHistoryBatch([{ lat: mid.lat, lon: mid.lon }], { force })
+            .then(map => map.get(aspectHistCacheKey(mid.lat, mid.lon))?.days || null)
+            .catch(() => null)
+        : Promise.resolve(null);
       const nwsPromise = fetchNwsAlerts(mid.lat, mid.lon, { force }).catch(() => []);
 
-      const [samples, remoteOm, nwsAlerts] = await Promise.all([snodasPromises, omPromise, nwsPromise]);
+      const [samples, remoteOm, remoteAspectHist, nwsAlerts] = await Promise.all([snodasPromises, omPromise, aspectHistPromise, nwsPromise]);
       const baseSample = samples.find(s => s.key === "base") || samples[0] || null;
       const topSample = samples.find(s => s.key === "top") || samples[0] || null;
       const range = T.snodasRangeSummary(baseSample?.snodas?.depthM, topSample?.snodas?.depthM);
@@ -4159,6 +4297,7 @@
         model: needOm ? state.prefs.model : (prev.model || state.prefs.model),
         snodas: { multiPixel: plan.multiPixel, spanKm: plan.spanKm, samples, range },
         om: remoteOm || prev.om || null,
+        aspectHistory: (Array.isArray(remoteAspectHist) && remoteAspectHist.length ? remoteAspectHist : null) || prev.aspectHistory || null,
         nwsAlerts: Array.isArray(nwsAlerts) ? nwsAlerts : (prev.nwsAlerts || [])
       };
     } catch (err) {
@@ -4284,10 +4423,18 @@
       : "";
 
     const proj = getTourProjection(route);
+    const isDynAspect = proj?.aspect?.mode === "dynamic";
+    const aspectModeBadge = proj
+      ? ` <span class="pill ${isDynAspect ? "pill-ok" : "pill-muted"}">${isDynAspect ? "14d dynamic" : "static"}</span>`
+      : "";
+    const aspectStatsHtml = isDynAspect
+      ? `<div class="meta-line" style="margin-top:-4px; margin-bottom:8px;">${esc(proj.aspect.thawDays ?? 0)} thaw d (${esc(proj.aspect.sunnyThawDays ?? 0)} sunny) · ${esc(snowFromCm(proj.aspect.recentSnowCm ?? 0))} recent snow</div>`
+      : "";
     const base10PanelHtml = proj && proj.hasForecast
       ? `<div class="chart-panel">
-          <h3>Estimated 10-Day Base (Aspect-Adjusted)</h3>
+          <h3>Estimated 10-Day Base (Aspect-Adjusted)${aspectModeBadge}</h3>
           <div class="meta-line" style="margin-bottom:8px;">${esc(proj.aspect.summary)} · Solid line = aspect-adjusted est. · Dashed = unadjusted (${esc(proj.baseSource)}). Positive snowfall is uninflated; melt/loss scales with aspect.</div>
+          ${aspectStatsHtml}
           <div class="tour-base-kpis">
             <div class="tour-base-kpi"><div class="k">Est. Now</div><div class="v">${esc(depthFromM(proj.adjStartM, 1))}</div><div class="sub">Raw: ${esc(depthFromM(proj.rawStartM, 1))}</div></div>
             <div class="tour-base-kpi"><div class="k">Day 10 Est.</div><div class="v">${esc(depthFromM(proj.adjEndM, 1))}</div><div class="sub">Raw: ${esc(depthFromM(proj.rawEndM, 1))}</div></div>
@@ -4852,6 +4999,7 @@
         snodas: getCachedSnodas(p.lat, p.lon, { allowStale: true }) || { depthM: null, sweMm: null, validTime: null },
         resort: reportKey ? getCachedResort(reportKey, { maxAgeMs: Infinity }) : null,
         nwsAlerts: getCachedNws(p.lat, p.lon, { allowStale: true }) || [],
+        aspectHistory: getCachedAspectHistory(p.lat, p.lon, { allowStale: true })?.days || null,
         model: state.prefs.model,
         omCachedTs: null
       };
@@ -4898,6 +5046,7 @@
     }
     if (hydrated) {
       renderAll();
+      refreshAspectHistoryInBackground(state.places);
     } else {
       refreshAll();
     }

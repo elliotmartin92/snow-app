@@ -662,4 +662,112 @@ describe("snow-math.js", () => {
       assert.ok(ens.days[0].hourly[0].windDirDeg < 1e-6 || Math.abs(ens.days[0].hourly[0].windDirDeg - 360) < 1e-6);
     });
   });
+
+  describe("shortwaveMj and parseAspectHistory", () => {
+    it("extracts shortwaveMj in processOpenMeteo and takes median in processEnsembleBatch", () => {
+      const dates = ["2026-01-15", "2026-01-16"];
+      const daily = makeDailySeries(dates, () => ({ snowfallCm: 2 }));
+      daily.shortwave_radiation_sum = [6.4, null];
+      const raw = {
+        elevation: 600,
+        utc_offset_seconds: 0,
+        current: { time: "2026-01-15T12:00", temperature_2m: -3 },
+        hourly: makeHourlySeries("2026-01-15", 48, () => ({ tempC: -3 })),
+        daily
+      };
+      const single = snowMath.processOpenMeteo(raw, { forecastDays: 2 });
+      assert.equal(single.days[0].shortwaveMj, 6.4);
+      assert.equal(single.days[1].shortwaveMj, null);
+
+      const ensHourly = { time: raw.hourly.time };
+      const ensDaily = { time: dates };
+      const modelSpecs = [
+        ["gfs_seamless", [4.0, 10.0]],
+        ["ecmwf_ifs025", [8.0, null]],
+        ["icon_seamless", [6.0, 14.0]],
+        ["gem_seamless", [12.0, 12.0]]
+      ];
+      for (const [m, sw] of modelSpecs) {
+        ensHourly[`snowfall_${m}`] = raw.hourly.snowfall;
+        ensHourly[`temperature_2m_${m}`] = raw.hourly.temperature_2m;
+        ensHourly[`precipitation_${m}`] = raw.hourly.precipitation;
+        ensHourly[`rain_${m}`] = raw.hourly.rain;
+        ensHourly[`precipitation_probability_${m}`] = raw.hourly.precipitation_probability;
+        ensHourly[`freezing_level_height_${m}`] = raw.hourly.freezing_level_height;
+        ensHourly[`snow_depth_${m}`] = raw.hourly.snow_depth;
+        ensHourly[`weather_code_${m}`] = raw.hourly.weather_code;
+        ensDaily[`snowfall_sum_${m}`] = [2, 0];
+        ensDaily[`precipitation_sum_${m}`] = [3, 0];
+        ensDaily[`temperature_2m_max_${m}`] = [-1, 1];
+        ensDaily[`temperature_2m_min_${m}`] = [-8, -5];
+        ensDaily[`weather_code_${m}`] = [73, 2];
+        ensDaily[`precipitation_probability_max_${m}`] = [60, 20];
+        ensDaily[`wind_speed_10m_max_${m}`] = [15, 10];
+        ensDaily[`wind_gusts_10m_max_${m}`] = [25, 18];
+        ensDaily[`shortwave_radiation_sum_${m}`] = sw;
+      }
+      const ens = snowMath.processEnsembleBatch({
+        elevation: 600,
+        utc_offset_seconds: 0,
+        current: { time: "2026-01-15T12:00", temperature_2m: -3 },
+        hourly: ensHourly,
+        daily: ensDaily
+      }, snowMath.ENSEMBLE_MODELS, { forecastDays: 2 });
+      // [4, 6, 8, 12] -> median 7.0; [10, 12, 14] -> median 12.0
+      assert.equal(ens.days[0].shortwaveMj, 7);
+      assert.equal(ens.days[1].shortwaveMj, 12);
+    });
+
+    it("parseAspectHistory excludes today, caps at maxDays, rounds values, and handles missing/malformed inputs", () => {
+      assert.deepEqual(snowMath.parseAspectHistory(null), []);
+      assert.deepEqual(snowMath.parseAspectHistory({}), []);
+      assert.deepEqual(snowMath.parseAspectHistory({ daily: { time: [] } }), []);
+
+      const dates = [];
+      for (let i = 16; i >= 0; i--) {
+        dates.push(new Date(Date.parse("2026-02-20T00:00:00Z") - i * 86400_000).toISOString().slice(0, 10));
+      }
+      // 17 dates: 2026-02-04 .. 2026-02-20 (today)
+      const payload = {
+        current: { time: "2026-02-20T09:15" },
+        daily: {
+          time: dates,
+          temperature_2m_max: dates.map((_, i) => (i === 5 ? null : 1.234 + i * 0.1)),
+          temperature_2m_min: dates.map((_, i) => (i === 6 ? NaN : -5.678)),
+          snowfall_sum: dates.map((_, i) => (i === 10 ? 3.4567 : 0)),
+          precipitation_sum: dates.map((_, i) => (i === 10 ? 5.129 : 0.25)),
+          shortwave_radiation_sum: dates.map((_, i) => (i === 15 ? 9.8765 : null))
+        }
+      };
+      const parsed = snowMath.parseAspectHistory(payload, { maxDays: 14 });
+      assert.equal(parsed.length, 14);
+      // Oldest 2 days dropped (2026-02-04, 2026-02-05) and today (2026-02-20) excluded
+      assert.equal(parsed[0].date, "2026-02-06");
+      assert.equal(parsed[13].date, "2026-02-19");
+      // Index 5 (2026-02-09) has null tMaxC, index 6 (2026-02-10) has null tMinC
+      assert.equal(parsed[3].tMaxC, null);
+      assert.equal(parsed[4].tMinC, null);
+      // Index 10 (2026-02-14) rounded values
+      assert.equal(parsed[8].snowfallCm, 3.46);
+      assert.equal(parsed[8].precipMm, 5.13);
+      assert.equal(parsed[8].tMaxC, 2.2);
+      assert.equal(parsed[8].tMinC, -5.7);
+      // Index 15 (2026-02-19) shortwave rounded
+      assert.equal(parsed[13].shortwaveMj, 9.88);
+
+      // Without current.time, drops the final entry when length >= 2
+      const noCur = snowMath.parseAspectHistory({
+        daily: {
+          time: ["2026-02-18", "2026-02-19", "2026-02-20"],
+          temperature_2m_max: [2, 3, 4],
+          temperature_2m_min: [-4, -3, -2],
+          snowfall_sum: [0, 1, 0],
+          precipitation_sum: [0, 1.5, 0],
+          shortwave_radiation_sum: [5.5, 6.6, 7.7]
+        }
+      });
+      assert.equal(noCur.length, 2);
+      assert.deepEqual(noCur.map(x => x.date), ["2026-02-18", "2026-02-19"]);
+    });
+  });
 });

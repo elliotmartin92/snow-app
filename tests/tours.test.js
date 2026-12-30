@@ -829,4 +829,259 @@ describe("projectTourBase10d", () => {
     const pOverride = tours.projectTourBase10d({ baseDepthM: 0.60, om, aspectDeg: 180, route: northRoute });
     assert.equal(pOverride.aspect.aspect, "S");
   });
+
+  it("uses computeDynamicAspectFactor when pastDays is provided and weights forecast melt by shortwaveMj", () => {
+    const sunnyWarm = Array.from({ length: 5 }, (_, i) => ({
+      date: `2026-12-2${i + 1}`,
+      tMaxC: 6,
+      tMinC: 0,
+      snowfallCm: 0,
+      precipMm: 0,
+      shortwaveMj: 7.5
+    }));
+    const om = {
+      days: [
+        // Day 0: fresh snow (never inflated or scaled)
+        { date: "2026-12-30", deltaFromStartM: 0.10, snowfallCm: 10, tMaxC: -3, shortwaveMj: 7.5 },
+        // Day 1: sunny melt (-0.05 m)
+        { date: "2026-12-31", deltaFromStartM: 0.05, snowfallCm: 0, tMaxC: 4, shortwaveMj: 7.5 },
+        // Day 2: cloudy melt (-0.05 m)
+        { date: "2027-01-01", deltaFromStartM: 0.00, snowfallCm: 0, tMaxC: 4, shortwaveMj: 1.5 },
+        // Day 3: melt without shortwaveMj (-0.05 m -> raw aspect.meltMult)
+        { date: "2027-01-02", deltaFromStartM: -0.05, snowfallCm: 0, tMaxC: 4 }
+      ]
+    };
+
+    const pN = tours.projectTourBase10d({ baseDepthM: 0.45, om, aspectLabel: "N", pastDays: sunnyWarm });
+    const pS = tours.projectTourBase10d({ baseDepthM: 0.45, om, aspectLabel: "S", pastDays: sunnyWarm });
+
+    assert.equal(pN.aspect.mode, "dynamic");
+    assert.equal(pS.aspect.mode, "dynamic");
+    assert.ok(pN.aspect.baselineMult > 1.10);
+    assert.ok(pS.aspect.baselineMult < 0.85);
+    assert.equal(pN.days[0].adjDeltaM, 0.10);
+    assert.equal(pS.days[0].adjDeltaM, 0.10);
+
+    // Sunny melt (day 1) diverges strictly more than cloudy melt (day 2)
+    assert.ok(Math.abs(pS.days[1].adjDeltaM) > Math.abs(pS.days[2].adjDeltaM));
+    assert.ok(Math.abs(pN.days[1].adjDeltaM) < Math.abs(pN.days[2].adjDeltaM));
+
+    // Missing shortwaveMj (day 3) uses intrinsic aspect.meltMult directly
+    assert.ok(Math.abs(pS.days[3].adjDeltaM - (-0.05 * 1.35)) < 1e-9);
+    assert.ok(Math.abs(pN.days[3].adjDeltaM - (-0.05 * 0.72)) < 1e-9);
+
+    // Exact sunny/cloudy values on day 1 (Dec ref = 7.8 -> sunRatio = 7.5/7.8) and day 2 (Jan ref = 8.5 -> clamped 0.25)
+    const decSun = 7.5 / 7.8;
+    assert.ok(Math.abs(pS.days[1].adjDeltaM - (-0.05 * (1 + 0.35 * decSun))) < 1e-9);
+    assert.ok(Math.abs(pS.days[2].adjDeltaM - (-0.05 * (1 + 0.35 * 0.25))) < 1e-9);
+    assert.ok(Math.abs(pN.days[1].adjDeltaM - (-0.05 * (1 - 0.28 * decSun))) < 1e-9);
+    assert.ok(Math.abs(pN.days[2].adjDeltaM - (-0.05 * (1 - 0.28 * 0.25))) < 1e-9);
+
+    // Empty pastDays preserves static behavior
+    const pStatic = tours.projectTourBase10d({ baseDepthM: 0.45, om, aspectLabel: "S", pastDays: [] });
+    assert.equal(pStatic.aspect.baselineMult, 0.85);
+    assert.equal(pStatic.aspect.mode, undefined);
+  });
+});
+
+describe("computeDynamicAspectFactor", () => {
+  const BRISTOL_DEC_16_29 = [
+    { date: "2026-12-16", tMaxC: -2, tMinC: -8, snowfallCm: 2, precipMm: 2, shortwaveMj: 4.5 },
+    { date: "2026-12-17", tMaxC: -1, tMinC: -7, snowfallCm: 1, precipMm: 1, shortwaveMj: 5.0 },
+    { date: "2026-12-18", tMaxC: 1, tMinC: -5, snowfallCm: 0, precipMm: 0, shortwaveMj: 6.5 },
+    { date: "2026-12-19", tMaxC: 2, tMinC: -4, snowfallCm: 0, precipMm: 0, shortwaveMj: 6.8 },
+    { date: "2026-12-20", tMaxC: 0, tMinC: -6, snowfallCm: 1, precipMm: 1, shortwaveMj: 5.2 },
+    { date: "2026-12-21", tMaxC: 3, tMinC: -3, snowfallCm: 0, precipMm: 0, shortwaveMj: 7.0 },
+    { date: "2026-12-22", tMaxC: 6, tMinC: 0, snowfallCm: 0, precipMm: 0, shortwaveMj: 7.4 },
+    { date: "2026-12-23", tMaxC: 7, tMinC: 1, snowfallCm: 0, precipMm: 0, shortwaveMj: 7.2 },
+    { date: "2026-12-24", tMaxC: 5, tMinC: -1, snowfallCm: 0, precipMm: 0, shortwaveMj: 6.9 },
+    { date: "2026-12-25", tMaxC: 1, tMinC: -5, snowfallCm: 0, precipMm: 0, shortwaveMj: 3.5 },
+    { date: "2026-12-26", tMaxC: -1, tMinC: -7, snowfallCm: 1, precipMm: 1, shortwaveMj: 2.8 },
+    { date: "2026-12-27", tMaxC: -2, tMinC: -8, snowfallCm: 1, precipMm: 1, shortwaveMj: 3.0 },
+    { date: "2026-12-28", tMaxC: -3, tMinC: -9, snowfallCm: 8, precipMm: 6, shortwaveMj: 2.1 },
+    { date: "2026-12-29", tMaxC: -4, tMinC: -11, snowfallCm: 6, precipMm: 4, shortwaveMj: 2.5 }
+  ];
+
+  it("falls back to static factor when pastDays is omitted, empty, or contains no valid entries", () => {
+    for (const bad of [undefined, null, [], [null, undefined, "x"]]) {
+      const f = tours.computeDynamicAspectFactor("S", 180, bad);
+      assert.equal(f.mode, "static");
+      assert.equal(f.aspect, "S");
+      assert.equal(f.baselineMult, 0.85);
+      assert.equal(f.meltMult, 1.35);
+      assert.equal(f.staticBaselineMult, 0.85);
+      assert.equal(f.staticMeltMult, 1.35);
+      assert.equal(f.reason, "No recent history (using static factor)");
+      assert.equal(f.thawDays, 0);
+      assert.equal(f.sunnyThawDays, 0);
+      assert.equal(f.recentSnowCm, 0);
+      assert.equal(f.daysUsed, 0);
+    }
+  });
+
+  it("returns neutral 1.00 baselineMult for 14 cold snowy days", () => {
+    const cold = Array.from({ length: 14 }, (_, i) => ({
+      date: `2026-12-${String(16 + i).padStart(2, "0")}`,
+      tMaxC: -3,
+      tMinC: -9,
+      snowfallCm: 2,
+      precipMm: 1.5,
+      shortwaveMj: 6.5
+    }));
+    const fN = tours.computeDynamicAspectFactor("N", 0, cold);
+    const fS = tours.computeDynamicAspectFactor("S", 180, cold);
+
+    assert.equal(fN.mode, "dynamic");
+    assert.equal(fN.baselineMult, 1.0);
+    assert.equal(fS.baselineMult, 1.0);
+    assert.equal(fN.meltMult, 0.72);
+    assert.equal(fS.meltMult, 1.35);
+    assert.equal(fN.thawDays, 0);
+    assert.equal(fN.sunnyThawDays, 0);
+    assert.equal(fN.recentSnowCm, 6);
+    assert.equal(fN.daysUsed, 14);
+    assert.equal(fN.reason, "Fresh/cold pack — minimal sun divergence");
+    assert.equal(fN.tone, "neutral");
+  });
+
+  it("diverges strongly on a sunny warm thaw week (N > 1.10, S < 0.85)", () => {
+    const sunnyWarm = Array.from({ length: 5 }, (_, i) => ({
+      date: `2026-12-2${i + 1}`,
+      tMaxC: 6,
+      tMinC: 0,
+      snowfallCm: 0,
+      precipMm: 0,
+      shortwaveMj: 7.5
+    }));
+    const fN = tours.computeDynamicAspectFactor("N", 0, sunnyWarm);
+    const fS = tours.computeDynamicAspectFactor("S", 180, sunnyWarm);
+
+    assert.equal(fN.mode, "dynamic");
+    assert.equal(fS.mode, "dynamic");
+    assert.ok(fN.baselineMult > 1.10, `expected N > 1.10, got ${fN.baselineMult}`);
+    assert.ok(fS.baselineMult < 0.85, `expected S < 0.85, got ${fS.baselineMult}`);
+    assert.equal(fN.meltMult, 0.72);
+    assert.equal(fS.meltMult, 1.35);
+    assert.equal(fN.thawDays, 5);
+    assert.equal(fN.sunnyThawDays, 5);
+    assert.equal(fN.tone, "good");
+    assert.equal(fS.tone, "warn");
+    assert.ok(fN.label.includes("14d dynamic"));
+    assert.ok(fS.summary.includes("S-facing (14d):"));
+    assert.equal(fN.reason, "Sunny thaw history — shaded slope retained more");
+    assert.equal(fS.reason, "Sunny thaw history — sun-exposed loss");
+  });
+
+  it("produces strictly smaller divergence on a cloudy warm thaw week than sunny thaw", () => {
+    const sunnyWarm = Array.from({ length: 5 }, (_, i) => ({
+      date: `2026-12-2${i + 1}`,
+      tMaxC: 6,
+      tMinC: 0,
+      snowfallCm: 0,
+      precipMm: 0,
+      shortwaveMj: 7.5
+    }));
+    const cloudyWarm = sunnyWarm.map(d => ({ ...d, shortwaveMj: 1.8 }));
+
+    const sunN = tours.computeDynamicAspectFactor("N", 0, sunnyWarm);
+    const cldN = tours.computeDynamicAspectFactor("N", 0, cloudyWarm);
+    const sunS = tours.computeDynamicAspectFactor("S", 180, sunnyWarm);
+    const cldS = tours.computeDynamicAspectFactor("S", 180, cloudyWarm);
+
+    assert.ok(Math.abs(cldN.baselineMult - 1) < Math.abs(sunN.baselineMult - 1));
+    assert.ok(Math.abs(cldS.baselineMult - 1) < Math.abs(sunS.baselineMult - 1));
+    assert.equal(cldN.sunnyThawDays, 0);
+    assert.ok(cldN.thawDays > 0);
+  });
+
+  it("dilutes prior sun divergence after fresh snow in Bristol Dec 16–29 sequence", () => {
+    const beforeStorm = BRISTOL_DEC_16_29.slice(0, 9); // through Dec 24
+    const preN = tours.computeDynamicAspectFactor("N", 0, beforeStorm);
+    const preS = tours.computeDynamicAspectFactor("S", 180, beforeStorm);
+    const postN = tours.computeDynamicAspectFactor("N", 0, BRISTOL_DEC_16_29);
+    const postS = tours.computeDynamicAspectFactor("S", 180, BRISTOL_DEC_16_29);
+
+    assert.ok(preN.baselineMult > 1.10);
+    assert.ok(preS.baselineMult < 0.85);
+    assert.ok(Math.abs(postN.baselineMult - 1) < Math.abs(preN.baselineMult - 1));
+    assert.ok(Math.abs(postS.baselineMult - 1) < Math.abs(preS.baselineMult - 1));
+    assert.equal(postN.recentSnowCm, 15);
+    assert.equal(postN.daysUsed, 14);
+  });
+
+  it("always returns neutral 1.00 multipliers for E, W, and UNKNOWN aspects", () => {
+    for (const [label, deg] of [["E", 90], ["W", 270], ["UNKNOWN", null]]) {
+      const f = tours.computeDynamicAspectFactor(label, deg, BRISTOL_DEC_16_29);
+      assert.equal(f.mode, "dynamic");
+      assert.equal(f.baselineMult, 1.0);
+      assert.equal(f.meltMult, 1.0);
+      assert.equal(f.reason, "Neutral aspect exposure");
+      assert.equal(f.tone, "neutral");
+      assert.equal(f.daysUsed, 14);
+      assert.ok(f.thawDays > 0);
+      assert.equal(f.recentSnowCm, 15);
+    }
+  });
+
+  it("resets divergence on total meltout and clamps partial meltout to [0.55, 1.35]", () => {
+    const meltoutDays = Array.from({ length: 6 }, (_, i) => ({
+      date: `2026-12-2${i + 1}`,
+      tMaxC: 10,
+      tMinC: 4,
+      snowfallCm: 0,
+      precipMm: 5,
+      shortwaveMj: 7.5
+    }));
+    const mS = tours.computeDynamicAspectFactor("S", 180, meltoutDays);
+    const mN = tours.computeDynamicAspectFactor("N", 0, meltoutDays);
+    assert.equal(mS.baselineMult, 1.0);
+    assert.equal(mN.baselineMult, 1.0);
+
+    // Explicit shallow baseDepthM also melts out cleanly
+    const shallowMelt = tours.computeDynamicAspectFactor("S", 180, meltoutDays.slice(0, 3), { baseDepthM: 0.15 });
+    assert.equal(shallowMelt.baselineMult, 1.0);
+
+    // Heavy sunny melt across 14 days on a slightly larger pack hits lower/upper clamps without melting out
+    const extremePartial = Array.from({ length: 14 }, (_, i) => ({
+      date: `2026-12-${String(16 + i).padStart(2, "0")}`,
+      tMaxC: 6,
+      tMinC: 0,
+      snowfallCm: 0,
+      precipMm: 0,
+      shortwaveMj: 7.8
+    }));
+    const cS = tours.computeDynamicAspectFactor("S", 180, extremePartial, { baseDepthM: 0.80 });
+    const cN = tours.computeDynamicAspectFactor("N", 0, extremePartial, { baseDepthM: 0.80 });
+    assert.equal(cS.baselineMult, 0.55);
+    assert.equal(cN.baselineMult, 1.35);
+  });
+
+  it("sorts unsorted dates, keeps only the last 14 entries, and handles missing fields cleanly", () => {
+    const reversed = BRISTOL_DEC_16_29.slice().reverse();
+    const fOrdered = tours.computeDynamicAspectFactor("S", 180, BRISTOL_DEC_16_29);
+    const fReversed = tours.computeDynamicAspectFactor("S", 180, reversed);
+    assert.equal(fReversed.baselineMult, fOrdered.baselineMult);
+    assert.equal(fReversed.recentSnowCm, fOrdered.recentSnowCm);
+
+    // Extra old entries beyond 14 are ignored
+    const padded = [
+      { date: "2026-12-01", tMaxC: 10, tMinC: 4, snowfallCm: 0, precipMm: 10, shortwaveMj: 7.8 },
+      ...BRISTOL_DEC_16_29
+    ];
+    const fPadded = tours.computeDynamicAspectFactor("S", 180, padded);
+    assert.equal(fPadded.daysUsed, 14);
+    assert.equal(fPadded.baselineMult, fOrdered.baselineMult);
+
+    // Missing shortwaveMj defaults to 0.7, tMax-only uses tMax-2, rain-on-snow boosts melt
+    const sparse = Array.from({ length: 4 }, (_, i) => ({
+      date: "not-a-date",
+      tMaxC: 5,
+      precipMm: 8,
+      snowfallCm: 0
+    }));
+    const fSparseS = tours.computeDynamicAspectFactor("S", 180, sparse);
+    assert.equal(fSparseS.mode, "dynamic");
+    assert.ok(fSparseS.baselineMult < 1.0);
+    assert.equal(fSparseS.thawDays, 4);
+  });
 });

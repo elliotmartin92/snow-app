@@ -515,6 +515,7 @@
       const precipMm = Number.isFinite(raw.daily?.precipitation_sum?.[di]) ? raw.daily.precipitation_sum[di] : 0;
       const tMaxC = Number.isFinite(raw.daily?.temperature_2m_max?.[di]) ? raw.daily.temperature_2m_max[di] : null;
       const tMinC = Number.isFinite(raw.daily?.temperature_2m_min?.[di]) ? raw.daily.temperature_2m_min[di] : null;
+      const shortwaveMj = Number.isFinite(raw.daily?.shortwave_radiation_sum?.[di]) ? raw.daily.shortwave_radiation_sum[di] : null;
       const rainRisk = isRainRiskDay(snowfallCm, precipMm, tMaxC, elevM, avgFreezeM);
 
       const snowTempC = weightedSnowTemp(snowHours);
@@ -538,6 +539,7 @@
         precipProb: raw.daily?.precipitation_probability_max?.[di] ?? null,
         windMaxKmh: raw.daily?.wind_speed_10m_max?.[di] ?? null,
         gustMaxKmh: raw.daily?.wind_gusts_10m_max?.[di] ?? null,
+        shortwaveMj,
         sunrise: raw.daily?.sunrise?.[di] ?? null,
         sunset: raw.daily?.sunset?.[di] ?? null,
         endDepthM,
@@ -675,6 +677,7 @@
       const tMinMed = median(ds.map(d => d.tMinC));
       const wMaxMed = median(ds.map(d => d.windMaxKmh));
       const gMaxMed = median(ds.map(d => d.gustMaxKmh));
+      const swMed = median(ds.map(d => d.shortwaveMj));
       const flAvgMed = median(ds.map(d => d.avgFreezeM));
       const flMinMed = median(ds.map(d => d.minFreezeM));
       const flMaxMed = median(ds.map(d => d.maxFreezeM));
@@ -732,6 +735,7 @@
         tMinC: tMinMed,
         windMaxKmh: wMaxMed,
         gustMaxKmh: gMaxMed,
+        shortwaveMj: swMed,
         avgFreezeM: flAvgMed,
         minFreezeM: flMinMed,
         maxFreezeM: flMaxMed,
@@ -859,6 +863,56 @@
     });
   }
 
+  /**
+   * Parse Open-Meteo past-days daily payload into chronological aspect-history rows.
+   * Excludes today (when forecast_days=1 returns it) and caps at `maxDays` most recent past days.
+   */
+  function parseAspectHistory(raw, { maxDays = 14 } = {}) {
+    const d = raw?.daily;
+    if (!d || !Array.isArray(d.time) || !d.time.length) return [];
+    const limit = Number.isFinite(maxDays) && maxDays > 0 ? Math.floor(maxDays) : 14;
+    const dTimes = d.time;
+    const todayIso = (typeof raw?.current?.time === "string" && raw.current.time.length >= 10)
+      ? raw.current.time.slice(0, 10)
+      : null;
+
+    const round = (v, dec = 2) => {
+      if (v == null || !Number.isFinite(v)) return null;
+      const f = 10 ** dec;
+      return Math.round(v * f) / f;
+    };
+
+    const entries = [];
+    if (todayIso) {
+      for (let i = 0; i < dTimes.length; i++) {
+        const date = dTimes[i];
+        if (typeof date !== "string" || date.length < 10) continue;
+        const dayKey = date.slice(0, 10);
+        if (dayKey >= todayIso) continue;
+        entries.push({ i, date: dayKey });
+      }
+    } else {
+      const end = (dTimes.length > limit || dTimes.length >= 2) ? dTimes.length - 1 : dTimes.length;
+      for (let i = 0; i < end; i++) {
+        const date = dTimes[i];
+        if (typeof date !== "string" || date.length < 10) continue;
+        entries.push({ i, date: date.slice(0, 10) });
+      }
+    }
+
+    entries.sort((a, b) => a.date.localeCompare(b.date));
+    const sliced = entries.length > limit ? entries.slice(entries.length - limit) : entries;
+
+    return sliced.map(({ i, date }) => ({
+      date,
+      tMaxC: round(d.temperature_2m_max?.[i], 1),
+      tMinC: round(d.temperature_2m_min?.[i], 1),
+      snowfallCm: round(d.snowfall_sum?.[i], 2),
+      precipMm: round(d.precipitation_sum?.[i], 2),
+      shortwaveMj: round(d.shortwave_radiation_sum?.[i], 2)
+    }));
+  }
+
   return {
     FORECAST_DAYS,
     ENSEMBLE_MODELS,
@@ -885,6 +939,7 @@
     resolveProjectedBaseM,
     extractModelPayload,
     processEnsembleBatch,
-    parseModelComparison
+    parseModelComparison,
+    parseAspectHistory
   };
 });
