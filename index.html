@@ -850,7 +850,7 @@
       width: 100%;
       max-width: 100%;
       height: auto;
-      max-height: 52px;
+      max-height: 60px;
     }
 
     .spark-head {
@@ -1530,7 +1530,7 @@
     .legend-inline {
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 8px 14px;
       font-size: 11.5px;
       color: var(--muted);
     }
@@ -1538,7 +1538,41 @@
     .legend-inline span {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
+      white-space: nowrap;
+    }
+
+    .legend-inline .swatch-bar {
+      display: inline-block;
+      width: 9px;
+      height: 11px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .legend-inline .swatch-line {
+      display: inline-block;
+      width: 16px;
+      height: 2.5px;
+      border-radius: 99px;
+      flex-shrink: 0;
+    }
+
+    .legend-inline .swatch-line-dashed {
+      display: inline-block;
+      width: 16px;
+      height: 0;
+      border-top: 2px dashed currentColor;
+      flex-shrink: 0;
+    }
+
+    .legend-inline .swatch-band {
+      display: inline-block;
+      width: 16px;
+      height: 10px;
+      border-radius: 2px;
+      border: 1px dashed currentColor;
+      flex-shrink: 0;
     }
 
     .model-grid {
@@ -2295,11 +2329,216 @@
       width: 96px;
       background: linear-gradient(90deg, rgba(168, 230, 161, 0.25), #66bb6a, #2e7d32, #0b4f1b);
     }
+    .ramp-bar.ramp-bar-cbd {
+      width: 96px;
+      background: linear-gradient(90deg, rgba(208, 240, 212, 0.3), #74c476, #238b45, #00441b);
+    }
+    .ramp-bar.ramp-bar-cbh {
+      width: 96px;
+      background: linear-gradient(90deg, #b45309, #eab308, #84cc16, #0d9488, #0284c7);
+    }
+    .ramp-bar.ramp-bar-evc {
+      width: 96px;
+      background: linear-gradient(90deg, #e5e7eb, #a3e635, #22c55e, #15803d, #064e3b);
+    }
+    .ramp-bar.ramp-bar-fbfm,
+    .ramp-bar.ramp-bar-fbfm40 {
+      width: 96px;
+      background: linear-gradient(90deg, #93c5fd, #fde047, #fb923c, #ef4444, #7c2d12);
+    }
     .legend-multi {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 8px 14px;
+    }
+
+    /* Scouting Overlays Popover Menu */
+    .scouting-menu {
+      position: relative;
+      display: inline-block;
+    }
+    .scouting-menu > summary {
+      list-style: none;
+      cursor: pointer;
+      user-select: none;
+    }
+    .scouting-menu > summary::-webkit-details-marker { display: none; }
+    .scouting-menu[open] > summary,
+    .scouting-menu.has-active > summary {
+      background: var(--md-secondary-container);
+      border-color: var(--md-primary);
+      color: var(--md-on-secondary-container);
+    }
+    .scouting-popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      z-index: 900;
+      width: min(320px, calc(100vw - 28px));
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: var(--md-surface-high);
+      border: 1px solid var(--md-outline-variant);
+      box-shadow: var(--md-elev-3);
+      display: grid;
+      gap: 8px;
+    }
+    .scouting-popover-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--md-on-surface);
+    }
+    .scouting-layer-list {
+      display: grid;
+      gap: 6px;
+    }
+    .scouting-layer-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 7px 9px;
+      border-radius: 11px;
+      background: var(--md-surface-container);
+      cursor: pointer;
+      font-size: 12px;
+      transition: background 0.14s ease;
+    }
+    .scouting-layer-item:hover {
+      background: var(--md-surface-highest);
+    }
+    .scouting-layer-item input[type="checkbox"] {
+      margin-top: 2px;
+      accent-color: var(--md-primary);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .scouting-layer-copy {
+      display: grid;
+      gap: 2px;
+      min-width: 0;
+    }
+    .scouting-layer-title {
+      font-weight: 600;
+      color: var(--md-on-surface);
+      line-height: 1.25;
+    }
+    .scouting-layer-hint {
+      font-size: 11px;
+      color: var(--md-on-surface-variant);
+      line-height: 1.3;
+    }
+    .scouting-popover-foot {
+      border-top: 1px solid var(--border-soft);
+      padding-top: 7px;
+      font-size: 11px;
+      color: var(--md-on-surface-variant);
+      line-height: 1.35;
+    }
+
+    /* Tracks Management Page */
+    .tracks-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .tracks-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .tracks-card {
+      background: var(--md-surface-low);
+      border: 1px solid var(--md-outline-variant);
+      border-radius: 20px;
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: var(--md-elev-1);
+    }
+    .tracks-card h3 {
+      font-size: 1.05rem;
+      font-weight: 500;
+      color: var(--md-on-surface);
+    }
+    .tracks-card-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: auto;
+    }
+    .tracks-restore-banner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 15px;
+      border-radius: 16px;
+      background: var(--md-warn-container);
+      color: var(--md-on-warn-container);
+      font-size: 12.5px;
+    }
+    .tracks-list-card {
+      background: var(--md-surface-low);
+      border: 1px solid var(--md-outline-variant);
+      border-radius: 20px;
+      padding: 15px 16px;
+      display: grid;
+      gap: 10px;
+      box-shadow: var(--md-elev-1);
+    }
+    .tracks-list {
+      display: grid;
+      gap: 8px;
+    }
+    .track-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 12px;
+      padding: 11px 13px;
+      border-radius: 14px;
+      background: var(--md-surface-container);
+    }
+    .track-row-main {
+      display: grid;
+      gap: 2px;
+      min-width: 180px;
+      flex: 1 1 220px;
+    }
+    .track-row-name {
+      font-weight: 600;
+      color: var(--md-on-surface);
+      font-size: 13.5px;
+    }
+    .track-row-meta {
+      font-size: 12px;
+      color: var(--md-on-surface-variant);
+      font-variant-numeric: tabular-nums;
+    }
+    .track-row-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .track-zone-select {
+      min-height: 32px;
+      padding: 4px 10px;
+      font-size: 12px;
+      max-width: 210px;
+    }
+    @media (max-width: 900px) {
+      .tracks-grid { grid-template-columns: minmax(0, 1fr); }
     }
     .tour-draw-bar {
       padding: 9px 14px;
@@ -2629,6 +2868,7 @@
           <button type="button" class="seg-btn active" id="viewCards">Cards</button>
           <button type="button" class="seg-btn" id="viewTable">Compare Table</button>
           <button type="button" class="seg-btn" id="viewTours">Tours</button>
+          <button type="button" class="seg-btn" id="viewTracks">Tracks</button>
         </div>
         <select id="sortSelect" class="ctrl-select" aria-label="Sort locations">
           <option value="custom">Sort: Saved Order</option>
@@ -2695,17 +2935,61 @@
           <span id="toursMinReliefLbl">0 ft</span>
         </label>
         <button type="button" class="btn btn-sm" id="toursGpsBtn" title="Get GPS location to show distance to each tour zone">GPS Distance</button>
-        <div class="tours-actions-group">
-          <button type="button" class="btn btn-sm btn-primary" id="drawTourBtn" title="Draw a custom tour track on the map">+ Draw Tour</button>
-          <label class="btn btn-sm" style="cursor:pointer;" title="Import GPX, GeoJSON, or SnowBase JSON tracks">
-            Import
-            <input type="file" id="importTracksInput" accept=".gpx,.geojson,.json,application/gpx+xml,application/geo+json,application/json" class="hidden">
-          </label>
-          <button type="button" class="btn btn-sm" id="exportAllTracksBtn" title="Export custom or all tour tracks">Export All</button>
-        </div>
       </div>
       <div id="toursSummary" class="meta-line"></div>
       <div id="toursList" style="display:flex; flex-direction:column; gap:10px;"></div>
+    </section>
+
+    <!-- Tracks Management View -->
+    <section id="tracksWrap" class="tracks-wrap hidden" aria-label="Tour track tools">
+      <div id="deletedToursBanner" class="tracks-restore-banner hidden" role="status">
+        <span id="deletedToursText"></span>
+        <button type="button" class="btn btn-sm" id="restoreDefaultToursBtn">Restore Default Tours</button>
+      </div>
+
+      <div class="tracks-grid">
+        <div class="tracks-card">
+          <h3>Draw Tour Track</h3>
+          <div class="meta-line">Sketch a custom tour line directly on the map. Elevation profile, slope stats, and aspect are computed when saved.</div>
+          <div class="tracks-card-actions">
+            <button type="button" class="btn btn-sm btn-primary" id="drawTourBtn" title="Draw a custom tour track on the map">+ Draw Tour</button>
+          </div>
+        </div>
+
+        <div class="tracks-card">
+          <h3>Import Tracks</h3>
+          <div class="meta-line">Import GPX, GeoJSON, or SnowBase JSON tracks and choose how zones are assigned.</div>
+          <div class="field">
+            <label for="importZoneMode">Zone assignment</label>
+            <select id="importZoneMode" class="input" style="min-height:38px; padding:6px 10px; font-size:12.5px;">
+              <option value="__auto__">Auto (nearest existing zone)</option>
+              <option value="__keep__">Keep file zone / Custom</option>
+            </select>
+          </div>
+          <div class="tracks-card-actions">
+            <label class="btn btn-sm btn-primary" style="cursor:pointer;" title="Import GPX, GeoJSON, or SnowBase JSON tracks">
+              Choose Track File
+              <input type="file" id="importTracksInput" accept=".gpx,.geojson,.json,application/gpx+xml,application/geo+json,application/json" class="hidden">
+            </label>
+          </div>
+        </div>
+
+        <div class="tracks-card">
+          <h3>Export Tracks</h3>
+          <div class="meta-line">Export your custom tracks or the entire tour catalog as GPX, GeoJSON, or JSON.</div>
+          <div class="tracks-card-actions">
+            <button type="button" class="btn btn-sm" id="exportAllTracksBtn" title="Export custom or all tour tracks">Export All / Custom</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tracks-list-card">
+        <div class="chart-title" style="margin-bottom:0;">
+          <h3>Custom Tracks</h3>
+          <span class="meta-line" id="customTracksCount">0 tracks</span>
+        </div>
+        <div id="customTracksList" class="tracks-list"></div>
+      </div>
     </section>
 
     <!-- Interactive Map -->
@@ -2737,6 +3021,22 @@
             <input type="checkbox" id="toggleTrails">
             Trails
           </label>
+          <details class="scouting-menu" id="scoutingMenu">
+            <summary class="btn btn-sm" id="scoutingSummaryBtn" aria-haspopup="true">
+              Scouting <span class="btn-count hidden" id="scoutingActiveCount">0</span> ▾
+            </summary>
+            <div class="scouting-popover" role="region" aria-label="Forest scouting overlays">
+              <div class="scouting-popover-head">
+                <span>LANDFIRE LF2025 Scouting</span>
+                <button type="button" class="btn btn-sm" id="scoutingClearBtn" style="min-height:24px; padding:2px 8px; font-size:11px;">Clear</button>
+              </div>
+              <div class="scouting-layer-list" id="scoutingLayerList"></div>
+              <div class="scouting-popover-foot">
+                For tree species &amp; forest structure, open the official
+                <a id="treemapExplorerLink" href="https://apps.fs.usda.gov/lcms-viewer/treemap.html" target="_blank" rel="noopener">USFS TreeMap Explorer ↗</a>
+              </div>
+            </div>
+          </details>
           <div class="ctrl-group" role="group" aria-label="Basemap">
             <button type="button" class="seg-btn active" id="baseTopo" aria-pressed="true">Topo</button>
             <button type="button" class="seg-btn" id="baseOsm" aria-pressed="false">OSM Trails</button>
@@ -2803,7 +3103,7 @@
     <footer class="footer">
       <div>
         Data: <a href="https://www.nohrsc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NOHRSC SNODAS</a> (US public domain), <a href="https://api.weather.gov/" target="_blank" rel="noopener">NWS Active Alerts</a>, <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM NEXRAD &amp; HRRR Simulated Reflectivity</a>, <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (free non-commercial API), &amp; official resort reports (<a href="https://www.bristolmountain.com/conditions/" target="_blank" rel="noopener">Bristol Mountain</a>, <a href="https://www.holidayvalley.com/snow-report/" target="_blank" rel="noopener">Holiday Valley</a>).
-        Maps: <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS National Map &amp; Contours</a>, <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a> (HLS Sentinel-2 &amp; VIIRS), <a href="https://www.mrlc.gov/" target="_blank" rel="noopener">MRLC/USFS NLCD Canopy</a>, <a href="https://www.opensnowmap.org/" target="_blank" rel="noopener">OpenSnowMap</a>, <a href="https://hiking.waymarkedtrails.org/" target="_blank" rel="noopener">Waymarked Trails</a>, &amp; Esri reference labels (free, no API key).
+        Maps: <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS National Map &amp; Contours</a>, <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a> (HLS Sentinel-2 &amp; VIIRS), <a href="https://www.mrlc.gov/" target="_blank" rel="noopener">MRLC/USFS NLCD Canopy</a>, <a href="https://www.landfire.gov/" target="_blank" rel="noopener">LANDFIRE LF2025 (USGS/USFS)</a>, <a href="https://apps.fs.usda.gov/lcms-viewer/treemap.html" target="_blank" rel="noopener">USFS TreeMap</a>, <a href="https://www.opensnowmap.org/" target="_blank" rel="noopener">OpenSnowMap</a>, <a href="https://hiking.waymarkedtrails.org/" target="_blank" rel="noopener">Waymarked Trails</a>, &amp; Esri reference labels (free, no API key).
         Modeled snow depths can differ from local wind-scoured or drifted slopes.
       </div>
       <div class="controls">
@@ -2832,6 +3132,7 @@
             <span>Map</span>
           </button>
           <button type="button" class="btn btn-sm" id="editFromDetailBtn">Edit Pin</button>
+          <button type="button" class="btn btn-sm btn-danger" id="deleteFromDetailBtn" title="Delete this saved location">Delete</button>
         </div>
       </div>
     </header>
@@ -2947,7 +3248,7 @@
         </div>
         <div class="controls">
           <button type="button" class="btn btn-sm" id="tourExportBtn" title="Export this tour track">Export</button>
-          <button type="button" class="btn btn-sm btn-danger hidden" id="tourDeleteBtn" title="Delete custom tour track">Delete</button>
+          <button type="button" class="btn btn-sm btn-danger hidden" id="tourDeleteBtn" title="Delete tour">Delete</button>
           <button type="button" class="btn btn-sm map-jump-btn" id="tourShowOnMapBtn" title="Show route on map" aria-label="Show route on map">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
             <span>Map</span>
@@ -2972,8 +3273,13 @@
             <input id="trackSaveName" class="input" type="text" required placeholder="e.g. Back Bowl Glades">
           </div>
           <div class="field">
-            <label for="trackSaveZone">Zone</label>
-            <input id="trackSaveZone" class="input" type="text" value="Custom" placeholder="Custom">
+            <label for="trackSaveZoneSelect">Zone</label>
+            <select id="trackSaveZoneSelect" class="input">
+              <option value="__auto__">Auto (nearest zone)</option>
+              <option value="__new__">New / custom zone…</option>
+            </select>
+            <input id="trackSaveZoneCustom" class="input hidden" type="text" placeholder="Enter new zone name" style="margin-top:6px;">
+            <div id="trackSaveZoneHint" class="meta-line" style="margin-top:4px;"></div>
           </div>
           <label class="tours-check" for="trackSaveRT" style="color:var(--text);">
             <input id="trackSaveRT" type="checkbox">
@@ -3039,6 +3345,7 @@
   <script src="js/tours.js"></script>
   <script src="js/future-radar.js"></script>
   <script src="js/tracks.js"></script>
+  <script src="js/terrain-overlays.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

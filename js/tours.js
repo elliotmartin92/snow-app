@@ -297,6 +297,82 @@
     return haversineKm(userLocation.lat, userLocation.lon, centroid.lat, centroid.lon);
   }
 
+  function toExcludeSet(excludeZones) {
+    const set = new Set();
+    if (excludeZones instanceof Set || Array.isArray(excludeZones)) {
+      for (const z of excludeZones) {
+        if (typeof z === "string" && z) set.add(z);
+      }
+    }
+    return set;
+  }
+
+  function listZonesWithDistances(lat, lon, routes, opts = {}) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const centroids = (options.centroidsByZone && typeof options.centroidsByZone === "object")
+      ? options.centroidsByZone
+      : computeZoneCentroids(routes || []);
+    const excluded = toExcludeSet(options.excludeZones);
+    const hasCoords = Number.isFinite(lat) && Number.isFinite(lon);
+
+    const names = new Set();
+    for (const zone of Object.keys(centroids)) {
+      if (zone && !excluded.has(zone)) names.add(zone);
+    }
+    if (Array.isArray(options.zoneNames)) {
+      for (const zone of options.zoneNames) {
+        if (typeof zone === "string" && zone && !excluded.has(zone)) names.add(zone);
+      }
+    }
+
+    const entries = [];
+    for (const zone of names) {
+      const raw = Object.prototype.hasOwnProperty.call(centroids, zone) ? centroids[zone] : null;
+      const validCentroid = raw && Number.isFinite(raw.lat) && Number.isFinite(raw.lon) ? raw : null;
+      const distKm = (hasCoords && validCentroid)
+        ? haversineKm(lat, lon, validCentroid.lat, validCentroid.lon)
+        : null;
+      const count = validCentroid && Number.isFinite(validCentroid.count) ? validCentroid.count : 0;
+      entries.push({
+        zone,
+        distKm,
+        centroid: validCentroid,
+        count
+      });
+    }
+
+    return entries.sort((a, b) => {
+      const aHas = Number.isFinite(a.distKm);
+      const bHas = Number.isFinite(b.distKm);
+      if (aHas && bHas) {
+        if (a.distKm !== b.distKm) return a.distKm - b.distKm;
+      } else if (aHas !== bHas) {
+        return aHas ? -1 : 1;
+      }
+      return a.zone.localeCompare(b.zone);
+    });
+  }
+
+  function findNearestZone(lat, lon, routes, opts = {}) {
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+    const options = opts && typeof opts === "object" ? opts : {};
+    const maxDistKm = (typeof options.maxDistKm === "number" && Number.isFinite(options.maxDistKm) && options.maxDistKm > 0)
+      ? options.maxDistKm
+      : null;
+    const list = listZonesWithDistances(lat, lon, routes, {
+      centroidsByZone: options.centroidsByZone,
+      excludeZones: options.excludeZones
+    });
+    if (!list.length || !Number.isFinite(list[0].distKm)) return null;
+    const best = list[0];
+    if (maxDistKm !== null && best.distKm > maxDistKm) return null;
+    return {
+      zone: best.zone,
+      distKm: best.distKm,
+      centroid: best.centroid
+    };
+  }
+
   function groupRoutesByZone(routes, zoneOrder = [], opts = {}) {
     const options = opts && typeof opts === "object" ? opts : {};
     const overrideCentroids = options.centroidsByZone && typeof options.centroidsByZone === "object"
@@ -809,6 +885,8 @@
     getRouteDistanceKm,
     computeZoneCentroids,
     getZoneDistanceKm,
+    findNearestZone,
+    listZonesWithDistances,
     groupRoutesByZone,
     routeBaseContext,
     getAspectSnowFactor,

@@ -1085,3 +1085,177 @@ describe("computeDynamicAspectFactor", () => {
     assert.equal(fSparseS.thawDays, 4);
   });
 });
+
+describe("findNearestZone", () => {
+  it("picks the closest zone centroid accurately for real routes", () => {
+    const syracuse = { lat: 43.0481, lon: -76.1474 };
+    const nearest = tours.findNearestZone(syracuse.lat, syracuse.lon, data.routes);
+    const centroids = tours.computeZoneCentroids(data.routes);
+
+    assert.ok(nearest);
+    assert.equal(nearest.zone, "Syracuse / Labrador");
+    assert.deepEqual(nearest.centroid, centroids["Syracuse / Labrador"]);
+    const expectedDist = tours.haversineKm(
+      syracuse.lat,
+      syracuse.lon,
+      centroids["Syracuse / Labrador"].lat,
+      centroids["Syracuse / Labrador"].lon
+    );
+    assert.ok(Math.abs(nearest.distKm - expectedDist) < 1e-12);
+  });
+
+  it("tie-breaks equal distances alphabetically by zone name", () => {
+    const centroidsByZone = {
+      Zulu: { lat: 43.5, lon: -76.0, count: 2 },
+      Alpha: { lat: 43.5, lon: -76.0, count: 1 }
+    };
+    const nearest = tours.findNearestZone(43.0, -76.0, [], { centroidsByZone });
+    assert.equal(nearest.zone, "Alpha");
+    assert.deepEqual(nearest.centroid, centroidsByZone.Alpha);
+  });
+
+  it("skips excluded zones passed as array or Set", () => {
+    const centroidsByZone = {
+      Custom: { lat: 43.01, lon: -76.0, count: 1 },
+      Nearby: { lat: 43.20, lon: -76.0, count: 3 },
+      Far: { lat: 44.50, lon: -76.0, count: 5 }
+    };
+    const fromArray = tours.findNearestZone(43.0, -76.0, null, {
+      centroidsByZone,
+      excludeZones: ["Custom"]
+    });
+    assert.equal(fromArray.zone, "Nearby");
+
+    const fromSet = tours.findNearestZone(43.0, -76.0, null, {
+      centroidsByZone,
+      excludeZones: new Set(["Custom", "Nearby"])
+    });
+    assert.equal(fromSet.zone, "Far");
+
+    const allExcluded = tours.findNearestZone(43.0, -76.0, null, {
+      centroidsByZone,
+      excludeZones: ["Custom", "Nearby", "Far"]
+    });
+    assert.equal(allExcluded, null);
+  });
+
+  it("enforces positive finite maxDistKm threshold", () => {
+    const centroidsByZone = {
+      Close: { lat: 43.1, lon: -76.0, count: 2 }
+    };
+    const exactDist = tours.haversineKm(43.0, -76.0, 43.1, -76.0);
+
+    assert.equal(tours.findNearestZone(43.0, -76.0, null, { centroidsByZone, maxDistKm: exactDist - 0.1 }), null);
+    assert.equal(tours.findNearestZone(43.0, -76.0, null, { centroidsByZone, maxDistKm: exactDist }).zone, "Close");
+    assert.equal(tours.findNearestZone(43.0, -76.0, null, { centroidsByZone, maxDistKm: exactDist + 5 }).zone, "Close");
+
+    // Non-positive or non-finite maxDistKm values are ignored
+    for (const ignored of [0, -10, NaN, Infinity, "5"]) {
+      assert.equal(
+        tours.findNearestZone(43.0, -76.0, null, { centroidsByZone, maxDistKm: ignored }).zone,
+        "Close"
+      );
+    }
+  });
+
+  it("supports centroidsByZone override without routes and honors empty override", () => {
+    const override = {
+      OverrideZone: { lat: 42.0, lon: -77.0 }
+    };
+    const hit = tours.findNearestZone(42.05, -77.0, [], { centroidsByZone: override });
+    assert.equal(hit.zone, "OverrideZone");
+    assert.deepEqual(hit.centroid, { lat: 42.0, lon: -77.0 });
+    assert.ok(Number.isFinite(hit.distKm));
+
+    assert.equal(tours.findNearestZone(42.05, -77.0, data.routes, { centroidsByZone: {} }), null);
+  });
+
+  it("returns null for invalid lat/lon or empty/invalid centroids", () => {
+    const centroidsByZone = { Valid: { lat: 43.0, lon: -76.0, count: 1 } };
+    for (const [lat, lon] of [
+      [NaN, -76],
+      [43, NaN],
+      [Infinity, -76],
+      [43, -Infinity],
+      ["43", -76],
+      [null, -76],
+      [undefined, undefined]
+    ]) {
+      assert.equal(tours.findNearestZone(lat, lon, data.routes, { centroidsByZone }), null);
+    }
+    assert.equal(tours.findNearestZone(43.0, -76.0, []), null);
+    assert.equal(tours.findNearestZone(43.0, -76.0, null), null);
+    assert.equal(tours.findNearestZone(43.0, -76.0, [{ id: 1, zone: "NoCoords" }]), null);
+    assert.equal(
+      tours.findNearestZone(43.0, -76.0, null, { centroidsByZone: { Bad: { lat: NaN, lon: -76 } } }),
+      null
+    );
+  });
+});
+
+describe("listZonesWithDistances", () => {
+  it("sorts ascending by distKm, places null-distance extra zones last alphabetically, and includes count", () => {
+    const centroidsByZone = {
+      Far: { lat: 45.0, lon: -76.0, count: 4 },
+      Near: { lat: 43.1, lon: -76.0, count: 2 },
+      Mid: { lat: 43.8, lon: -76.0, count: 7 },
+      TieB: { lat: 44.0, lon: -76.0, count: 1 },
+      TieA: { lat: 44.0, lon: -76.0 },
+      Custom: { lat: 43.01, lon: -76.0, count: 1 },
+      BadCentroid: { lat: NaN, lon: -76.0, count: 3 }
+    };
+
+    const list = tours.listZonesWithDistances(43.0, -76.0, null, {
+      centroidsByZone,
+      zoneNames: ["Zeta", "Alpha", "Near", "ExcludedEmpty"],
+      excludeZones: ["Custom", "ExcludedEmpty"]
+    });
+
+    assert.deepEqual(
+      list.map(z => z.zone),
+      ["Near", "Mid", "TieA", "TieB", "Far", "Alpha", "BadCentroid", "Zeta"]
+    );
+    assert.deepEqual(
+      list.map(z => z.count),
+      [2, 7, 0, 1, 4, 0, 0, 0]
+    );
+
+    // Finite distances sorted monotonically ascending
+    for (let i = 1; i < 5; i++) {
+      assert.ok(list[i - 1].distKm <= list[i].distKm);
+    }
+    assert.ok(Number.isFinite(list[0].distKm));
+    assert.deepEqual(list[0].centroid, { lat: 43.1, lon: -76.0, count: 2 });
+
+    // Null-distance entries at the end
+    for (const z of list.slice(5)) {
+      assert.equal(z.distKm, null);
+      assert.equal(z.centroid, null);
+    }
+  });
+
+  it("computes centroids from routes when centroidsByZone is omitted and handles invalid lat/lon", () => {
+    const syracuse = { lat: 43.0481, lon: -76.1474 };
+    const list = tours.listZonesWithDistances(syracuse.lat, syracuse.lon, data.routes);
+    assert.equal(list.length, data.zones.length);
+    assert.equal(list[0].zone, "Syracuse / Labrador");
+    for (let i = 1; i < list.length; i++) {
+      assert.ok(list[i - 1].distKm <= list[i].distKm);
+    }
+    const adk = list.find(z => z.zone === "Adirondacks");
+    const adkMeta = data.zones.find(z => z.name === "Adirondacks");
+    assert.equal(adk.count, adkMeta.routeCount);
+
+    // Invalid lat/lon still returns zones with null distKm sorted alphabetically
+    const invalidCoordList = tours.listZonesWithDistances(NaN, -76, data.routes, { zoneNames: ["AAA New"] });
+    assert.equal(invalidCoordList.length, data.zones.length + 1);
+    assert.equal(invalidCoordList[0].zone, "AAA New");
+    assert.equal(invalidCoordList[0].distKm, null);
+    assert.equal(invalidCoordList[0].centroid, null);
+    assert.equal(invalidCoordList[0].count, 0);
+    for (let i = 1; i < invalidCoordList.length; i++) {
+      assert.equal(invalidCoordList[i].distKm, null);
+      assert.ok(invalidCoordList[i - 1].zone.localeCompare(invalidCoordList[i].zone) <= 0);
+    }
+  });
+});

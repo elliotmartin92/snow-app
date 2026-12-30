@@ -7,17 +7,19 @@ Active backlog of bugs, tweaks, and feature requests to be implemented.
 ## Tweaks
 
 ## Feature Requests
-- [x] **Feature parity of tour pages with point pages**
-  - Upgraded `renderTourDetailBody` with `.chart-panel` styling, preserved scroll position, midpoint coords/elev/GPS distance/model subtitle, NWS winter alerts, linked resort reports, `formatSnodasSub` density/SWE labels, async multi-model comparison grid, `renderSnowAndBaseChart`, shared tappable 10-day forecast table + hourly wind/temp breakdown, nearby webcams, full external links row, and `#modelSelect` refresh for open standalone tours.
-- [x] **Check: Android app optimizations**
-  - Fixed native `httpGet` dropping request headers (allowlisting `Accept`/`If-None-Match`/`If-Modified-Since` for NWS GeoJSON), bounded plugin thread pool to 4, added native `shareText` via `FileProvider` (fixes Export in WebView), skipped/canceled 3-hr `WorkManager` wakes when no alerts are enabled, added SDK 35 edge-to-edge safe-area insets, removed unused Google Fonts links, added in-memory cache backing + 15-min OM TTL (`OM_CACHE_KEY` capped at 20), foreground `visibilitychange` refresh, and smart edit saves that skip full re-fetch when coordinates are unchanged.
-- [x] **Winter map is too blurry — find alternative sources**
-  - Upgraded `Sat Winter` to layer NASA GIBS **HLS Sentinel-2** (`HLS_S30_Nadir_BRDF_Adjusted_Reflectance`, 30 m/px, `maxNativeZoom: 12`, clear snow date `2025-01-22`) over `VIIRS_NOAA20_CorrectedReflectance_TrueColor` (`2026-02-02` fallback for swath/cloud gaps) with Esri reference labels.
-- [x] **Ability to draw tour tracks**
-  - Added `js/tracks.js` UMD module and `+ Draw Tour` interactive map drawing toolbar (`Undo`, `Clear`, `Save Track`, `Cancel`, live distance, back/`Escape` cancel) with optional Open-Meteo vertex elevation enrichment (flat fallback offline) and `localStorage` persistence.
-- [x] **Ability to import/export tracks (individual and bulk)**
-  - Added pure-JS single/bulk **GPX 1.1**, **GeoJSON**, and **SnowBase JSON** import/export in `js/tracks.js` (with `tests/tracks.test.js`), UI buttons for individual tour export/delete and bulk import/export with deduplication, and native Android `shareText` export fallback (also fixing `Export Pins`).
-- [x] **Tree density maps or overlays**
-  - Added toggleable **Tree Canopy** overlay pill using **MRLC / USFS NLCD Tree Canopy Cover 2021** WMS (`mrlc_display:nlcd_tcc_conus_2021_v2021-4`, 30 m/px, 0% transparent, public domain, `opacity: 0.55`) with dynamic legend ramp and attribution.
-- [x] **Overlay trails and/or topo on satellite**
-  - Added independent toggleable **Contours** (USGS dynamic `contours/MapServer/export` PNG32) and **Trails** (OpenSnowMap Pistes + Waymarked Trails Hiking) overlays layerable on any basemap including `Sat Summer` and `Sat Winter`, with dynamic legend attributions.
+- [x] **Clarification / merge redundant 10-day base panels**
+  - Confirmed they partially overlapped (unadjusted snowfall+base chart vs. aspect-adjusted base chart) and merged them into a single **"10-Day Snowfall & Projected Base"** panel on the tour detail page with the aspect mode badge (`14d dynamic` / `static`), thaw/recent-snow summary, 4 KPI tiles, and one unified chart plotting snowfall bars, ensemble whiskers/band, SNODAS reference line, unadjusted dashed baseline, and solid aspect-adjusted base curve.
+- [x] **Move tour drawing / import / export to a new page**
+  - Added a dedicated **`Tracks`** tab (`#viewTracks` / `#tracksWrap`) in the main view switcher containing `+ Draw Tour`, `Import` (with zone-assignment selector), `Export All`, custom track management (inline zone reassignment, Open/Export/Delete), and deleted default-tour recovery. Removed those controls from the `Tours` filter bar.
+- [x] **Plot text is too small**
+  - Increased SVG chart typography across the board (`renderSparkBars`: `8.5` → `10.5`, full charts `renderSnowAndBaseChart`, `renderFreezeChart`, `renderTourElevationChart`, `renderTourFreezeBandChart`: `9.5–10.5` → `12.5`) with expanded chart heights and padding so labels never clip.
+- [x] **Use proper legends instead of text descriptions above plots**
+  - Added visual swatch styles (`.swatch-bar`, `.swatch-line`, `.swatch-line-dashed`, `.swatch-band`) under `.legend-inline` and replaced prose descriptions above point and tour plots with visual swatch legends.
+- [x] **Assign new tours to existing zones (manual or auto by distance)**
+  - Added `findNearestZone` and `listZonesWithDistances` helpers in `js/tours.js` (with tests in `tests/tours.test.js`). Upgraded Save Track modal (`#trackSaveZoneSelect` with live nearest-zone preview, distance-sorted existing zones, and `New / custom zone…` option), added import zone mode (`#importZoneMode`) on the `Tracks` page, and added inline zone reassignment for custom tracks.
+- [x] **Ability to delete points and tours**
+  - Added `#deleteFromDetailBtn` on the Point Detail header (shared `deletePlaceById` with confirmation) alongside Edit Pin's delete button. Extended `deleteTourById` to support deleting both custom and built-in tours (persisting deleted built-in IDs in `snowbase.deletedTourIds.v1`) with a `Restore Default Tours` banner on the `Tracks` page.
+- [x] **Unsaved map points should not run any queries**
+  - Updated `map.on("click")` to drop a marker and show a lightweight popup with coordinates and `+ Save This Spot` without triggering Open-Meteo, SNODAS, or NWS requests until the spot is actually saved.
+- [x] **USFS TreeMap overlay(s) for scouting skiable terrain**
+  - Verified raw USFS TreeMap REST services return HTTP 403 (download/GEE-only) while USGS/USFS **LANDFIRE LF2025** (`ImageServer/exportImage`, 30 m/px, public, CORS `*`, PNG32) is live. Added `js/terrain-overlays.js` (with `tests/terrain-overlays.test.js`) and a collapsible **`Scouting`** map overlay menu for **Canopy Bulk Density (CBD)**, **Canopy Base Height (CBH)**, **Existing Veg Cover (EVC)**, and **Surface Fuels / Brush (FBFM40)** with dynamic legends, ski hints, attributions, and a link to the official USFS TreeMap Explorer.
