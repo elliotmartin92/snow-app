@@ -8,9 +8,6 @@
   <title>SnowBase — Depth &amp; 10-Day Forecast</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231b4d70'/%3E%3Cg transform='translate(8 8) scale(2)' fill='none' stroke='%23e8f4fc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v18M19.8 7.5 4.2 16.5M19.8 16.5 4.2 7.5M10 4.5 12 6.5l2-2M17.5 6.5l-.7 2.7 2.7.7M19.5 14l-2.7.7.7 2.7M14 19.5l-2-2-2 2M6.5 17.5l.7-2.7-2.7-.7M4.5 10l2.7-.7L6.5 6.5'/%3E%3C/g%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="">
   <style>
@@ -80,7 +77,7 @@
     .wrap {
       max-width: 1280px;
       margin: 0 auto;
-      padding: 16px 16px 48px;
+      padding: calc(16px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(48px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
     }
 
     /* Header */
@@ -1774,7 +1771,7 @@
     }
 
     @media (max-width: 680px) {
-      .wrap { padding: 10px 10px 42px; }
+      .wrap { padding: calc(10px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) calc(42px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px)); }
       .cam-chip, .map-chip { min-height: 30px; padding: 4px 10px; font-size: 11px; }
       .table-map-btn { width: 32px; height: 32px; }
       .map-jump-btn { min-height: 32px; padding: 5px 8px; }
@@ -1787,8 +1784,9 @@
       .resort-panel-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       #map { height: 320px; }
       .form-row { grid-template-columns: 1fr; }
-      .map-card.is-fullscreen .map-head { padding: 8px 10px; }
+      .map-card.is-fullscreen .map-head { padding: calc(8px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right, 0px)) 8px max(10px, env(safe-area-inset-left, 0px)); }
       .map-card.is-fullscreen .map-head h2 { font-size: 1.05rem; }
+      .map-card.is-fullscreen .map-legend { padding: 8px max(10px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px)); }
       .future-radar-bar { padding: 8px 10px; gap: 6px 10px; }
       .future-radar-precip { margin-left: 0; }
       .detail-page-head { padding: calc(8px + env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px)); }
@@ -2260,6 +2258,9 @@
       border-bottom: 1px solid var(--border-soft);
       padding: 12px 16px;
     }
+    .map-card.is-fullscreen .map-head {
+      padding: calc(10px + env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) 10px max(14px, env(safe-area-inset-left, 0px));
+    }
     .map-head h2 {
       font-size: 1.15rem;
       font-weight: 500;
@@ -2274,6 +2275,106 @@
       border-top: 1px solid var(--border-soft);
       padding: 10px 16px;
       color: var(--md-on-surface-variant);
+    }
+    .map-card.is-fullscreen .map-legend {
+      padding: 8px max(14px, env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+    }
+    .overlay-toggle-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .overlay-toggle-pill input[type="checkbox"] {
+      accent-color: var(--md-primary);
+      cursor: pointer;
+      margin: 0;
+    }
+    .ramp-bar.ramp-bar-canopy {
+      width: 96px;
+      background: linear-gradient(90deg, rgba(168, 230, 161, 0.25), #66bb6a, #2e7d32, #0b4f1b);
+    }
+    .legend-multi {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 14px;
+    }
+    .tour-draw-bar {
+      padding: 9px 14px;
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+      border-bottom: 1px solid var(--border-soft);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      font-size: 12.5px;
+      flex-shrink: 0;
+    }
+    .tour-draw-stats {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px 12px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+    .map-card.is-drawing #map { cursor: crosshair; }
+    .pill-custom {
+      background: var(--md-primary-container);
+      color: var(--md-on-primary-container);
+    }
+    .draw-vertex-icon {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #93ccff;
+      border: 2px solid #003352;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    }
+    .draw-vertex-icon.is-start {
+      background: #7bd8bc;
+      border-color: #00382a;
+      width: 14px;
+      height: 14px;
+    }
+    .app-toast {
+      position: fixed;
+      left: 50%;
+      bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+      transform: translateX(-50%);
+      z-index: 1200;
+      max-width: min(92vw, 480px);
+      padding: 10px 16px;
+      border-radius: 999px;
+      background: var(--md-surface-highest);
+      color: var(--md-on-surface);
+      border: 1px solid var(--md-outline-variant);
+      box-shadow: var(--md-elev-3);
+      font-size: 13px;
+      font-weight: 500;
+      text-align: center;
+      pointer-events: none;
+    }
+    .tours-actions-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .export-format-row {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .chart-panel > h3 {
+      font-size: 1.05rem;
+      font-weight: 500;
+      color: var(--md-on-surface);
+      margin-bottom: 6px;
     }
     .future-radar-bar {
       background: var(--md-surface-container);
@@ -2594,6 +2695,14 @@
           <span id="toursMinReliefLbl">0 ft</span>
         </label>
         <button type="button" class="btn btn-sm" id="toursGpsBtn" title="Get GPS location to show distance to each tour zone">GPS Distance</button>
+        <div class="tours-actions-group">
+          <button type="button" class="btn btn-sm btn-primary" id="drawTourBtn" title="Draw a custom tour track on the map">+ Draw Tour</button>
+          <label class="btn btn-sm" style="cursor:pointer;" title="Import GPX, GeoJSON, or SnowBase JSON tracks">
+            Import
+            <input type="file" id="importTracksInput" accept=".gpx,.geojson,.json,application/gpx+xml,application/geo+json,application/json" class="hidden">
+          </label>
+          <button type="button" class="btn btn-sm" id="exportAllTracksBtn" title="Export custom or all tour tracks">Export All</button>
+        </div>
       </div>
       <div id="toursSummary" class="meta-line"></div>
       <div id="toursList" style="display:flex; flex-direction:column; gap:10px;"></div>
@@ -2612,18 +2721,44 @@
             <button type="button" class="seg-btn" id="overlayRadar" data-overlay="radar" role="radio" aria-checked="false">Live Radar</button>
             <button type="button" class="seg-btn" id="overlayFutureRadar" data-overlay="future" role="radio" aria-checked="false">Future Radar</button>
           </div>
-          <label class="btn btn-sm" style="gap:6px; cursor:pointer;">
+          <label class="btn btn-sm overlay-toggle-pill">
             <input type="checkbox" id="toggleTours" checked>
             Tour Routes
+          </label>
+          <label class="btn btn-sm overlay-toggle-pill" title="NLCD 2021 Tree Canopy Cover (MRLC/USFS)">
+            <input type="checkbox" id="toggleCanopy">
+            Tree Canopy
+          </label>
+          <label class="btn btn-sm overlay-toggle-pill" title="USGS Elevation Contour Lines">
+            <input type="checkbox" id="toggleContours">
+            Contours
+          </label>
+          <label class="btn btn-sm overlay-toggle-pill" title="OpenSnowMap Pistes &amp; Waymarked Hiking Trails">
+            <input type="checkbox" id="toggleTrails">
+            Trails
           </label>
           <div class="ctrl-group" role="group" aria-label="Basemap">
             <button type="button" class="seg-btn active" id="baseTopo" aria-pressed="true">Topo</button>
             <button type="button" class="seg-btn" id="baseOsm" aria-pressed="false">OSM Trails</button>
             <button type="button" class="seg-btn" id="baseDark" aria-pressed="false">Dark</button>
             <button type="button" class="seg-btn" id="baseSatSummer" aria-pressed="false" title="Summer leaf-on satellite imagery (USGS National Map)">Sat Summer</button>
-            <button type="button" class="seg-btn" id="baseSatWinter" aria-pressed="false" title="Winter snow-covered satellite imagery (NASA GIBS VIIRS, Feb 2, 2026)">Sat Winter</button>
+            <button type="button" class="seg-btn" id="baseSatWinter" aria-pressed="false" title="Winter snow-covered satellite imagery (NASA GIBS HLS Sentinel-2 30m, Jan 22, 2025 over VIIRS, Feb 2, 2026)">Sat Winter</button>
           </div>
           <button type="button" class="btn btn-sm" id="expandMapBtn" aria-label="Expand map full screen" aria-pressed="false">⛶ Expand</button>
+        </div>
+      </div>
+      <div id="tourDrawBar" class="tour-draw-bar hidden" role="region" aria-label="Draw custom tour track">
+        <div class="tour-draw-stats">
+          <span>Drawing Tour Track</span>
+          <span id="drawPointCount">0 pts</span>
+          <span id="drawDistance">0.00 mi</span>
+          <span style="opacity:0.8; font-weight:400;">Tap map to add points</span>
+        </div>
+        <div class="controls">
+          <button type="button" class="btn btn-sm" id="drawUndoBtn" disabled>Undo</button>
+          <button type="button" class="btn btn-sm" id="drawClearBtn" disabled>Clear</button>
+          <button type="button" class="btn btn-sm btn-primary" id="drawSaveBtn" disabled>Save Track</button>
+          <button type="button" class="btn btn-sm" id="drawCancelBtn">Cancel</button>
         </div>
       </div>
       <div id="map"></div>
@@ -2668,7 +2803,7 @@
     <footer class="footer">
       <div>
         Data: <a href="https://www.nohrsc.noaa.gov/" target="_blank" rel="noopener">NOAA/NWS NOHRSC SNODAS</a> (US public domain), <a href="https://api.weather.gov/" target="_blank" rel="noopener">NWS Active Alerts</a>, <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM NEXRAD &amp; HRRR Simulated Reflectivity</a>, <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> (free non-commercial API), &amp; official resort reports (<a href="https://www.bristolmountain.com/conditions/" target="_blank" rel="noopener">Bristol Mountain</a>, <a href="https://www.holidayvalley.com/snow-report/" target="_blank" rel="noopener">Holiday Valley</a>).
-        Maps: <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS National Map</a>, <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a>, &amp; Esri reference labels (free, no API key).
+        Maps: <a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>, <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS National Map &amp; Contours</a>, <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a> (HLS Sentinel-2 &amp; VIIRS), <a href="https://www.mrlc.gov/" target="_blank" rel="noopener">MRLC/USFS NLCD Canopy</a>, <a href="https://www.opensnowmap.org/" target="_blank" rel="noopener">OpenSnowMap</a>, <a href="https://hiking.waymarkedtrails.org/" target="_blank" rel="noopener">Waymarked Trails</a>, &amp; Esri reference labels (free, no API key).
         Modeled snow depths can differ from local wind-scoured or drifted slopes.
       </div>
       <div class="controls">
@@ -2811,6 +2946,8 @@
           <div class="meta-line" id="tourDetailSubtitle"></div>
         </div>
         <div class="controls">
+          <button type="button" class="btn btn-sm" id="tourExportBtn" title="Export this tour track">Export</button>
+          <button type="button" class="btn btn-sm btn-danger hidden" id="tourDeleteBtn" title="Delete custom tour track">Delete</button>
           <button type="button" class="btn btn-sm map-jump-btn" id="tourShowOnMapBtn" title="Show route on map" aria-label="Show route on map">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
             <span>Map</span>
@@ -2821,6 +2958,77 @@
     <div class="detail-page-body" id="tourDetailBody"></div>
   </div>
 
+  <!-- Save Drawn Track Modal -->
+  <div id="trackSaveBackdrop" class="backdrop" role="dialog" aria-modal="true" aria-labelledby="trackSaveTitle">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <h2 id="trackSaveTitle">Save Custom Tour Track</h2>
+        <button type="button" class="close-btn" id="closeTrackSaveBtn" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <form id="trackSaveForm" class="form-grid">
+          <div class="field">
+            <label for="trackSaveName">Track Name</label>
+            <input id="trackSaveName" class="input" type="text" required placeholder="e.g. Back Bowl Glades">
+          </div>
+          <div class="field">
+            <label for="trackSaveZone">Zone</label>
+            <input id="trackSaveZone" class="input" type="text" value="Custom" placeholder="Custom">
+          </div>
+          <label class="tours-check" for="trackSaveRT" style="color:var(--text);">
+            <input id="trackSaveRT" type="checkbox">
+            Round-trip route (out-and-back / loop)
+          </label>
+          <div class="field">
+            <label for="trackSaveNote">Note (optional)</label>
+            <input id="trackSaveNote" class="input" type="text" placeholder="e.g. Access via north fire road">
+          </div>
+          <div id="trackSaveMeta" class="meta-line"></div>
+          <div class="modal-actions">
+            <div class="controls" style="margin-left:auto;">
+              <button type="button" class="btn" id="cancelTrackSaveBtn">Cancel</button>
+              <button type="submit" class="btn btn-primary" id="submitTrackSaveBtn">Save Track</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Export Tracks Modal -->
+  <div id="exportTracksBackdrop" class="backdrop" role="dialog" aria-modal="true" aria-labelledby="exportTracksTitle">
+    <div class="modal modal-sm">
+      <div class="modal-head">
+        <div>
+          <h2 id="exportTracksTitle">Export Tour Tracks</h2>
+          <div class="meta-line" id="exportTracksSub">Choose format</div>
+        </div>
+        <button type="button" class="close-btn" id="closeExportTracksBtn" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="exportTracksScopeWrap" class="field">
+          <label>Routes to include</label>
+          <div class="ctrl-group" role="group" aria-label="Export scope" style="width:100%;">
+            <button type="button" class="seg-btn active" id="exportScopeCustom" style="flex:1;">Custom only</button>
+            <button type="button" class="seg-btn" id="exportScopeAll" style="flex:1;">All routes</button>
+          </div>
+        </div>
+        <div class="export-format-row">
+          <button type="button" class="btn btn-primary" id="exportFmtGpx" style="justify-content:center;">GPX</button>
+          <button type="button" class="btn" id="exportFmtGeojson" style="justify-content:center;">GeoJSON</button>
+          <button type="button" class="btn" id="exportFmtJson" style="justify-content:center;">JSON</button>
+        </div>
+        <div class="modal-actions">
+          <div class="controls" style="margin-left:auto;">
+            <button type="button" class="btn" id="cancelExportTracksBtn">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="appToast" class="app-toast hidden" role="status" aria-live="polite"></div>
+
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
   <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js" crossorigin=""></script>
@@ -2830,6 +3038,7 @@
   <script src="js/routes-data.js"></script>
   <script src="js/tours.js"></script>
   <script src="js/future-radar.js"></script>
+  <script src="js/tracks.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

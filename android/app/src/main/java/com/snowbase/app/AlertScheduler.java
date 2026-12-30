@@ -15,6 +15,9 @@ import androidx.work.NetworkType;
 import androidx.work.PeriodicWorkRequest;
 import androidx.work.WorkManager;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -44,7 +47,29 @@ public final class AlertScheduler {
         }
     }
 
-    public static void ensureScheduled(Context ctx) {
+    public static boolean hasEnabledAlerts(Context ctx) {
+        JSONArray places = AlertStore.loadPlaces(ctx);
+        if (places == null || places.length() == 0) {
+            return false;
+        }
+        for (int i = 0; i < places.length(); i++) {
+            JSONObject place = places.optJSONObject(i);
+            if (place == null) continue;
+            JSONObject alert = place.optJSONObject("alert");
+            if (alert != null && alert.optBoolean("enabled", false)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean syncSchedule(Context ctx) {
+        WorkManager wm = WorkManager.getInstance(ctx.getApplicationContext());
+        if (!hasEnabledAlerts(ctx)) {
+            wm.cancelUniqueWork(WORK_NAME);
+            return false;
+        }
+
         Constraints constraints = new Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build();
@@ -57,11 +82,16 @@ public final class AlertScheduler {
                 .setConstraints(constraints)
                 .build();
 
-        WorkManager.getInstance(ctx.getApplicationContext()).enqueueUniquePeriodicWork(
+        wm.enqueueUniquePeriodicWork(
                 WORK_NAME,
                 ExistingPeriodicWorkPolicy.KEEP,
                 req
         );
+        return true;
+    }
+
+    public static void ensureScheduled(Context ctx) {
+        syncSchedule(ctx);
     }
 
     public static boolean postNotification(Context ctx, int notificationId, String title, String body) {

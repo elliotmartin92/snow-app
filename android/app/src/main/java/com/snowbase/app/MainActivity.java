@@ -16,7 +16,7 @@ public class MainActivity extends BridgeActivity {
         boolean isDebuggable = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         WebView.setWebContentsDebuggingEnabled(isDebuggable);
         AlertScheduler.ensureChannel(this);
-        AlertScheduler.ensureScheduled(this);
+        AlertScheduler.syncSchedule(this);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override

@@ -60,7 +60,14 @@ public final class AlertEvaluator {
         }
     }
 
+    private static final String DEFAULT_ACCEPT_HEADER =
+            "application/json,text/html,text/plain;q=0.9,*/*;q=0.8";
+
     public static HttpResult httpGet(String rawUrl, int timeoutMs) throws Exception {
+        return httpGet(rawUrl, timeoutMs, null);
+    }
+
+    public static HttpResult httpGet(String rawUrl, int timeoutMs, Map<String, String> headers) throws Exception {
         URL url = new URL(rawUrl);
         if (!"https".equalsIgnoreCase(url.getProtocol())) {
             throw new IllegalArgumentException("Only HTTPS URLs are allowed");
@@ -72,7 +79,31 @@ public final class AlertEvaluator {
         conn.setReadTimeout(safeTimeout);
         conn.setInstanceFollowRedirects(true);
         conn.setRequestProperty("User-Agent", "SnowBaseAndroid/1.0");
-        conn.setRequestProperty("Accept", "application/json,text/html,text/plain;q=0.9,*/*;q=0.8");
+        conn.setRequestProperty("Accept", DEFAULT_ACCEPT_HEADER);
+
+        if (headers != null && !headers.isEmpty()) {
+            for (Map.Entry<String, String> entry : headers.entrySet()) {
+                String rawKey = entry.getKey();
+                String rawVal = entry.getValue();
+                if (rawKey == null || rawVal == null) continue;
+                String key = rawKey.trim().toLowerCase(Locale.US);
+                String val = rawVal.trim();
+                if (val.isEmpty() || val.indexOf('\r') >= 0 || val.indexOf('\n') >= 0) continue;
+                switch (key) {
+                    case "accept":
+                        conn.setRequestProperty("Accept", val);
+                        break;
+                    case "if-none-match":
+                        conn.setRequestProperty("If-None-Match", val);
+                        break;
+                    case "if-modified-since":
+                        conn.setRequestProperty("If-Modified-Since", val);
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
 
         try {
             int code = conn.getResponseCode();
