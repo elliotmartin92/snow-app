@@ -243,16 +243,18 @@ function main() {
     }
   }
 
-  // Vintage matrices
+  // Vintage matrices (capped to most recent 14 runs/target dates so REPORT.md stays readable over long seasons)
+  const matrixRuns = runs.slice(-14);
   lines.push("");
-  lines.push("## Latest Forecast Vintage Matrix (`best_match`, projected base in inches)");
+  lines.push(`## Latest Forecast Vintage Matrix (\`best_match\`, projected base in inches${runs.length > 14 ? " — last 14 runs" : ""})`);
   for (const sid of siteIds) {
     lines.push("");
     lines.push(`### ${sid}`);
-    const dates = [...new Set(runs.flatMap(r => {
+    const allDates = [...new Set(matrixRuns.flatMap(r => {
       const s = (r.sites || []).find(x => x.id === sid);
       return (s?.models?.best_match?.days || []).map(d => d.verifySnodasDate || addDaysIso(d.date, 1));
     }))].sort();
+    const dates = allDates.slice(-16);
     lines.push(`| Issue \\\\ Target (06Z) | ${dates.map(d => d.slice(5)).join(" | ")} |`);
     lines.push(`| --- | ${dates.map(() => "---").join(" | ")} |`);
     if (stakeSiteIds.includes(sid)) {
@@ -265,7 +267,7 @@ function main() {
       const v = snodasObs.get(`${d}|${sid}`);
       return v != null ? `**${v.toFixed(1)}"**` : "—";
     }).join(" | ")} |`);
-    for (const r of runs) {
+    for (const r of matrixRuns) {
       const s = (r.sites || []).find(x => x.id === sid);
       const dayMap = new Map((s?.models?.best_match?.days || []).map(d => [d.verifySnodasDate || addDaysIso(d.date, 1), d.projEndM]));
       lines.push(`| ${r.issueDate} | ${dates.map(d => {

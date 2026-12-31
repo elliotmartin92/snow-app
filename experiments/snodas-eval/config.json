@@ -1,7 +1,8 @@
 {
   "experimentName": "snodas-forward-model-eval",
   "startDate": "2026-12-31",
-  "endDate": "2027-01-10",
+  "firstReviewDate": "2027-01-10",
+  "endDate": null,
   "timezone": "America/New_York",
   "models": [
     "best_match",
