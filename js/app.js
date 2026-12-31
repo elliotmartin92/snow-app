@@ -9,12 +9,18 @@
   const FR = window.SnowBaseFutureRadar;
   const TR = window.SnowBaseTracks;
   const TO = window.SnowBaseTerrainOverlays;
+  const SI = window.SnowBaseIntel;
+  const ML = window.SnowBaseMapLayers;
+  const FL = window.SnowBaseFieldLog;
 
   const STORAGE_KEY = "snowbase_places_v1";
   const PREFS_KEY = "snowbase_prefs_v1";
   const RESORT_SEED_KEY = "snowbase_seed_resorts_v1";
   const OM_CACHE_KEY = "snowbase_om_cache_v1";
   const SNODAS_CACHE_KEY = "snowbase_snodas_cache_v1";
+  const SNODAS_HIST_KEY = "snowbase_snodas_hist_v1";
+  const FIELD_LOG_KEY = "snowbase_field_log_v1";
+  const MAP_CONTROLS_COLLAPSED_KEY = "snowbase_map_ctrl_collapsed_v1";
   const RESORT_CACHE_KEY = "snowbase_resort_cache_v1";
   const NWS_CACHE_KEY = "snowbase_nws_cache_v1";
   const ASPECT_HIST_CACHE_KEY = "snowbase_aspect_hist_v1";
@@ -127,6 +133,8 @@
     prefs: loadPrefs(),
     customTours: loadCustomTours(),
     deletedTourIds: loadDeletedTourIds(),
+    snodasHistory: (() => { try { return JSON.parse(localStorage.getItem(SNODAS_HIST_KEY) || "{}") || {}; } catch { return {}; } })(),
+    fieldLog: (() => { try { return JSON.parse(localStorage.getItem(FIELD_LOG_KEY) || "{}") || {}; } catch { return {}; } })(),
     tourDraw: { active: false, points: [], group: null, polyline: null, markers: [] },
     exportModalTarget: { mode: "bulk", routeId: null, scope: "custom" },
     dataById: {},
@@ -156,11 +164,27 @@
     toursLayer: null,
     tourLayerById: new Map(),
     highlightedTourId: null,
-    canopyLayer: null,
+    slopeLayer: null,
+    publicLandsLayer: null,
     contoursLayer: null,
     trailsOverlayLayer: null,
     scoutingLayers: new Map(),
     activeScoutingIds: new Set(),
+    gpsMarker: null,
+    gpsWatchId: null,
+    recordingGps: false,
+    mapControlsCollapsed: (() => {
+      try {
+        const saved = localStorage.getItem(MAP_CONTROLS_COLLAPSED_KEY);
+        if (saved === "1") return true;
+        if (saved === "0") return false;
+      } catch {}
+      return typeof window !== "undefined" && window.matchMedia && window.matchMedia("(max-width: 768px)").matches;
+    })(),
+    searchTimer: null,
+    searchSeq: 0,
+    padusAbort: null,
+    padusTimer: null,
     probeMarker: null,
     activeOverlay: "snodas",
     activeBasemap: "topo",
@@ -828,6 +852,11 @@
 
     const data = { depthM, sweMm, validTime };
     if (depthM != null || validTime != null) setCachedSnodas(lat, lon, data);
+    if (depthM != null && SI && typeof SI.recordSnodasSnapshot === "function") {
+      const hKey = `${lat.toFixed(3)},${lon.toFixed(3)}`;
+      state.snodasHistory = SI.recordSnodasSnapshot(state.snodasHistory, hKey, depthM, Date.now());
+      try { localStorage.setItem(SNODAS_HIST_KEY, JSON.stringify(state.snodasHistory)); } catch {}
+    }
     return { ...data, ts: Date.now(), cached: false, stale: false };
   }
 
@@ -1454,6 +1483,7 @@
       const sn = d.snodas;
       const rp = d.resort;
       const nwsAlerts = d.nwsAlerts || [];
+      const spotIntel = computeSpotIntel(p, d);
       const curIconSvg = wmoIconSvg(om.current.code, { size: 14 });
       const today = om.days[0];
       const badge = om.snow48Cm >= 5.0
@@ -1472,6 +1502,16 @@
       const slrTempNote = Number.isFinite(om.upcomingQualityTempC) ? ` at ${tempFromC(om.upcomingQualityTempC)} avg while snowing` : "";
       const slrChipHtml = (om.upcomingQuality && (om.snow48Cm >= 1.0 || om.totalSnow10Cm >= 3.0))
         ? `<span class="pill ${om.upcomingQuality.tone === "powder" ? "pill-powder" : om.upcomingQuality.tone === "wet" ? "pill-warn" : "pill-muted"}" title="${esc(`Forecasted new-snow quality (snowfall-weighted temp${slrTempNote}). Est. ratio ~${om.upcomingQuality.ratio}:1 vs. Open-Meteo ~7:1 default.${om.snow48Cm >= 1.0 ? ` SLR-adjusted 48h: ${snowFromCm(om.slrSnow48Cm)}.` : ""} Distinct from existing SNODAS base density.`)}" >${esc(slrWindowLabel)} ~${om.upcomingQuality.ratio}:1 ${esc(om.upcomingQuality.label)}</span>`
+        : "";
+      const surfaceChipHtml = spotIntel?.surface
+        ? `<span class="pill ${spotIntel.surface.tone === "good" ? "pill-ok" : spotIntel.surface.tone === "bad" ? "pill-bad" : spotIntel.surface.tone === "warn" ? "pill-warn" : "pill-intel"}" title="${esc(spotIntel.surface.note || "")}">${esc(spotIntel.surface.label)}</span>`
+        : "";
+      const snodasDeltaTxt = (spotIntel?.snodasHist && Number.isFinite(spotIntel.snodasHist.delta48M))
+        ? ` · 48h ${signedDepthFromM(spotIntel.snodasHist.delta48M, 1)}`
+        : "";
+      const biasCal = spotIntel?.biasCal;
+      const biasChipHtml = biasCal?.ready
+        ? `<span class="pill pill-intel" title="${esc(`Local field-log calibration vs SNODAS (${biasCal.count} logs)`)}">Cal ${biasCal.pctDiff > 0 ? "+" : ""}${biasCal.pctDiff}%</span>`
         : "";
 
       let resortHtml = "";
@@ -1534,13 +1574,13 @@
             </div>
           </div>
         </div>
-        ${(nwsChipHtml || slrChipHtml) ? `<div class="card-chips">${nwsChipHtml}${slrChipHtml}</div>` : ""}
+        ${(nwsChipHtml || slrChipHtml || surfaceChipHtml || biasChipHtml) ? `<div class="card-chips">${nwsChipHtml}${surfaceChipHtml}${slrChipHtml}${biasChipHtml}</div>` : ""}
 
         <div class="stat-grid">
           <div class="stat-box">
             <div class="lbl"><span class="dot" style="background:var(--snodas)"></span>SNODAS Base</div>
             <div class="val">${esc(depthFromM(sn?.depthM))}</div>
-            <div class="sub">${esc(formatSnodasSub(sn))}</div>
+            <div class="sub">${esc(formatSnodasSub(sn))}${esc(snodasDeltaTxt)}</div>
           </div>
           <div class="stat-box">
             <div class="lbl"><span class="dot" style="background:var(--gfs)"></span>Open-Meteo Base</div>
@@ -2120,9 +2160,14 @@
       </div>`;
 
     const snodasChipSub = formatSnodasSub(sn) + (sn?.sweMm != null ? ` · SWE ${precipFromMm(sn.sweMm)}` : "");
+    const spotIntel = computeSpotIntel(place, d);
+    const snodasIn = Number.isFinite(sn?.depthM) ? sn.depthM * 39.3700787 : null;
+    const intelBarHtml = renderIntelSummaryBarHtml(spotIntel, null);
+    const fieldLogHtml = renderFieldLogPanelHtml(`pin:${id}`, snodasIn);
     const scrollY = (preserveScroll && prevDetailId === id) ? backdrop.scrollTop : 0;
     body.innerHTML = `
       ${nwsDetailHtml}
+      ${intelBarHtml}
       ${resortDetailHtml}
       ${alertDetailHtml}
       <div class="model-grid" id="modelCompareGrid">
@@ -2166,6 +2211,8 @@
 
       ${dayTableHtml}
 
+      ${fieldLogHtml}
+
       ${camPanelHtml}
 
       <div class="links-row">
@@ -2184,6 +2231,10 @@
     backdrop.scrollTop = scrollY;
     const editAlertBtn = document.getElementById("detailAlertEditBtn");
     if (editAlertBtn) editAlertBtn.addEventListener("click", () => openPlaceModal(place));
+    bindFieldLogInteractions(body, `pin:${id}`, snodasIn, () => {
+      renderPlaces();
+      openDetail(id, true);
+    });
     bindDayHourlyInteractions(body, id);
 
     try {
@@ -2466,19 +2517,331 @@
     }
   }
 
+  // ---- Snow Intel, Field Log, Share & Deep Links ----
+  function computeSpotIntel(place, d) {
+    if (!d?.om || !SI) return null;
+    const om = d.om;
+    const sn = d.snodas;
+    const baseM = sn?.depthM ?? om.current?.snowDepthM ?? null;
+    const baseIn = baseM != null ? baseM * 39.3700787 : null;
+    const snow48In = (om.snow48Cm || 0) * 0.393700787;
+    const snow24In = (om.days?.[0]?.snowfallCm || 0) * 0.393700787;
+    const rainRisk48 = Boolean(om.days?.slice(0, 2).some(x => x.rainRisk));
+    const maxTempC = om.days?.[0]?.maxTempC ?? om.current?.tempC ?? null;
+    const minTempC = om.days?.[0]?.minTempC ?? om.current?.tempC ?? null;
+    const pastRainEvents = Array.isArray(d.aspectHistory)
+      ? d.aspectHistory.filter(h => (h.precipMm || 0) >= 2 && (h.maxTempC || 0) > 1.5).length
+      : 0;
+    const slr = SI.estimateSlr({
+      tempC: Number.isFinite(om.upcomingQualityTempC) ? om.upcomingQualityTempC : om.current?.tempC,
+      minTempC,
+      maxTempC,
+      precipMm: om.days?.[0]?.precipMm ?? null,
+      snowCm: om.days?.[0]?.snowfallCm ?? null
+    });
+    const surface = SI.classifySurfaceState({
+      baseIn,
+      minCoverIn: 6,
+      snow24In,
+      snow48In,
+      rainRisk48,
+      maxTempC,
+      minTempC,
+      pastRainEvents,
+      windSpeedKmh: om.current?.windKmh ?? null,
+      slr
+    });
+    const hKey = place ? `${place.lat.toFixed(3)},${place.lon.toFixed(3)}` : "";
+    const snodasHist = hKey ? SI.summarizeSnodasHistory(state.snodasHistory, hKey, Date.now()) : null;
+    const biasCal = (FL && place) ? FL.computeBiasCalibration(FL.getObservations(state.fieldLog, `pin:${place.id}`)) : null;
+    return { slr, surface, wind: null, score: null, snodasHist, biasCal };
+  }
+
+  function computeTourIntel(route) {
+    if (!route || !SI) return null;
+    const link = getTourLinkedPlace(route);
+    const ld = link.isNear && link.place ? state.dataById[link.place.id] : null;
+    const sampled = state.tourSamplesById[route.id];
+    const proj = getTourProjection(route);
+    const om = ld?.om || sampled?.om || null;
+    const baseM = proj?.adjStartM ?? sampled?.snodas?.range?.maxM ?? ld?.snodas?.depthM ?? om?.current?.snowDepthM ?? null;
+    const baseIn = baseM != null ? baseM * 39.3700787 : null;
+    const snow48In = om ? (om.snow48Cm || 0) * 0.393700787 : 0;
+    const snow24In = om ? (om.days?.[0]?.snowfallCm || 0) * 0.393700787 : 0;
+    const rainRisk48 = Boolean(om?.days?.slice(0, 2).some(x => x.rainRisk));
+    const maxTempC = om?.days?.[0]?.maxTempC ?? om?.current?.tempC ?? null;
+    const minTempC = om?.days?.[0]?.minTempC ?? om?.current?.tempC ?? null;
+    const windSpeedKmh = om?.current?.windKmh ?? null;
+    const windFromDeg = om?.current?.windDir ?? null;
+    const slr = om ? SI.estimateSlr({
+      tempC: Number.isFinite(om.upcomingQualityTempC) ? om.upcomingQualityTempC : om.current?.tempC,
+      minTempC,
+      maxTempC,
+      precipMm: om.days?.[0]?.precipMm ?? null,
+      snowCm: om.days?.[0]?.snowfallCm ?? null
+    }) : null;
+    const wind = SI.classifyWindExposure(route.aspectDeg ?? route.aspectLabel ?? null, windFromDeg, windSpeedKmh);
+    const minCoverIn = (route.p90SlopeDeg || 0) >= 22 ? 10 : 8;
+    const pastRainEvents = Array.isArray(ld?.aspectHistory)
+      ? ld.aspectHistory.filter(h => (h.precipMm || 0) >= 2 && (h.maxTempC || 0) > 1.5).length
+      : 0;
+    const surface = om ? SI.classifySurfaceState({
+      baseIn,
+      minCoverIn,
+      snow24In,
+      snow48In,
+      rainRisk48,
+      maxTempC,
+      minTempC,
+      pastRainEvents,
+      windSpeedKmh,
+      slopeAspect: route.aspectDeg ?? route.aspectLabel ?? null,
+      windFromDeg,
+      slr
+    }) : null;
+    const gpsDistKm = state.userLocation && typeof T.getRouteDistanceKm === "function"
+      ? T.getRouteDistanceKm(route, state.userLocation)
+      : null;
+    const distanceMi = gpsDistKm != null ? gpsDistKm * 0.621371 : null;
+    const nwsCount = (ld?.nwsAlerts || sampled?.nwsAlerts || []).length;
+    const score = (baseIn != null || om) ? SI.computeTourScore({
+      baseIn,
+      snow48In,
+      snow24In,
+      rainRisk48,
+      windSpeedKmh,
+      distanceMi,
+      slopeP90: route.p90SlopeDeg ?? null,
+      minCoverIn,
+      surface,
+      nwsAlertCount: nwsCount
+    }) : null;
+    const biasCal = FL ? FL.computeBiasCalibration(FL.getObservations(state.fieldLog, `tour:${route.id}`)) : null;
+    return { score, surface, wind, slr, biasCal, snodasHist: null };
+  }
+
+  function renderIntelSummaryBarHtml(intel, tourScoreOnly) {
+    if (!intel) return "";
+    const parts = [];
+    if (intel.score) {
+      parts.push(`<span class="score-pill tone-${esc(intel.score.tone)}" title="${esc(intel.score.reason)}">${intel.score.score} · ${esc(intel.score.tier)}</span>`);
+    }
+    if (intel.surface) {
+      parts.push(`<span class="pill ${intel.surface.tone === "good" ? "pill-ok" : intel.surface.tone === "bad" ? "pill-bad" : intel.surface.tone === "warn" ? "pill-warn" : "pill-intel"}" title="${esc(intel.surface.note || "")}">${esc(intel.surface.label)}</span>`);
+    }
+    if (intel.wind && intel.wind.state !== "sheltered") {
+      parts.push(`<span class="pill ${intel.wind.impact === "warn" ? "pill-warn" : intel.wind.impact === "caution" ? "pill-powder" : "pill-intel"}">${esc(intel.wind.label)}</span>`);
+    }
+    if (intel.slr && intel.slr.ratio != null) {
+      parts.push(`<span class="pill pill-intel" title="Estimated Snow-to-Liquid Ratio">${esc(intel.slr.shortLabel)}</span>`);
+    }
+    if (intel.snodasHist && Number.isFinite(intel.snodasHist.delta48M)) {
+      const d48 = signedDepthFromM(intel.snodasHist.delta48M, 1);
+      const d7 = Number.isFinite(intel.snodasHist.delta7dM) ? ` · 7d ${signedDepthFromM(intel.snodasHist.delta7dM, 1)}` : "";
+      parts.push(`<span class="meta-line">SNODAS Δ 48h <strong>${esc(d48)}</strong>${esc(d7)}</span>`);
+    }
+    if (intel.score?.reason && !tourScoreOnly) {
+      parts.push(`<span class="meta-line">${esc(intel.score.reason)}</span>`);
+    }
+    if (!parts.length) return "";
+    return `<div class="intel-summary-bar">${parts.join("")}</div>`;
+  }
+
+  function renderFieldLogPanelHtml(targetKey, currentSnodasIn) {
+    if (!FL) return "";
+    const obsList = FL.getObservations(state.fieldLog, targetKey);
+    const cal = FL.computeBiasCalibration(obsList);
+    const unitLbl = depthUnit();
+    const surfOpts = FL.SURFACE_OPTIONS.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
+    const brushOpts = FL.BRUSH_OPTIONS.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
+    const rowsHtml = obsList.length
+      ? obsList.slice(0, 8).map(o => {
+        const dt = new Date(o.ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+        const bits = [];
+        if (o.poleDepthIn != null) bits.push(`Pole ${depthFromIn(o.poleDepthIn, 1)}`);
+        if (o.bootPenIn != null) bits.push(`Pen ${depthFromIn(o.bootPenIn, 1)}`);
+        if (o.snodasAtLogIn != null) bits.push(`SNODAS ${depthFromIn(o.snodasAtLogIn, 1)}`);
+        bits.push(o.surface.replace("_", " "));
+        bits.push(o.brush);
+        return `<div class="field-log-row">
+          <div>
+            <strong>${esc(dt)}</strong> · ${esc(bits.join(" · "))}
+            ${o.note ? `<div class="meta-line">${esc(o.note)}</div>` : ""}
+          </div>
+          <button type="button" class="btn btn-sm" style="min-height:24px; padding:2px 7px; font-size:11px;" data-del-obs="${esc(o.id)}">×</button>
+        </div>`;
+      }).join("")
+      : `<div class="meta-line">No field logs yet. Record a pole depth to calibrate SNODAS at this spot.</div>`;
+
+    return `<section class="field-log-panel" data-field-log-key="${esc(targetKey)}">
+      <div class="field-log-head">
+        <div>
+          <strong style="font-size:13px;">Field Log &amp; SNODAS Calibration</strong>
+          <div class="meta-line">${esc(cal.label)}${currentSnodasIn != null ? ` · Live SNODAS: ${esc(depthFromIn(currentSnodasIn, 1))}` : ""}</div>
+        </div>
+        ${cal.ready ? `<span class="pill ${cal.pctDiff >= 10 ? "pill-ok" : cal.pctDiff <= -10 ? "pill-warn" : "pill-muted"}">${cal.pctDiff > 0 ? "+" : ""}${cal.pctDiff}% (${esc(cal.ratio.toFixed(2))}×)</span>` : ""}
+      </div>
+      <form class="field-log-form" data-field-log-form="1">
+        <div class="field"><label>Pole (${esc(unitLbl)})</label><input class="input" name="pole" type="number" step="0.5" min="0" max="300" placeholder="${isImp() ? "14" : "35"}"></div>
+        <div class="field"><label>Boot pen (${esc(unitLbl)})</label><input class="input" name="pen" type="number" step="0.5" min="0" max="150" placeholder="${isImp() ? "4" : "10"}"></div>
+        <div class="field"><label>Surface</label><select class="input" name="surface">${surfOpts}</select></div>
+        <div class="field"><label>Brush</label><select class="input" name="brush">${brushOpts}</select></div>
+        <div class="field" style="grid-column: span 2;"><label>Note (optional)</label><input class="input" name="note" type="text" maxlength="280" placeholder="Breakable crust on SW aspect…"></div>
+        <button type="submit" class="btn btn-sm btn-primary" style="min-height:32px;">+ Log</button>
+      </form>
+      <div class="field-log-list">${rowsHtml}</div>
+    </section>`;
+  }
+
+  function saveFieldLog() {
+    try { localStorage.setItem(FIELD_LOG_KEY, JSON.stringify(state.fieldLog)); } catch {}
+  }
+
+  function bindFieldLogInteractions(container, targetKey, currentSnodasIn, onUpdate) {
+    if (!FL || !container) return;
+    const panel = container.querySelector(`[data-field-log-key="${CSS.escape ? CSS.escape(targetKey) : targetKey}"]`);
+    if (!panel) return;
+    const form = panel.querySelector("[data-field-log-form]");
+    form?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const fd = new FormData(form);
+      const rawPole = parseFloat(fd.get("pole"));
+      const rawPen = parseFloat(fd.get("pen"));
+      const toIn = (v) => (Number.isFinite(v) && v >= 0) ? (isImp() ? v : v / 2.54) : null;
+      const poleDepthIn = toIn(rawPole);
+      const bootPenIn = toIn(rawPen);
+      const note = String(fd.get("note") || "").trim();
+      if (poleDepthIn == null && bootPenIn == null && !note) {
+        showToast("Enter a pole depth, boot pen, or note.");
+        return;
+      }
+      state.fieldLog = FL.addObservation(state.fieldLog, targetKey, {
+        poleDepthIn,
+        bootPenIn,
+        snodasAtLogIn: currentSnodasIn,
+        surface: String(fd.get("surface") || "packed"),
+        brush: String(fd.get("brush") || "manageable"),
+        note
+      });
+      saveFieldLog();
+      showToast("Field observation logged.");
+      if (typeof onUpdate === "function") onUpdate();
+    });
+    panel.querySelectorAll("[data-del-obs]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.fieldLog = FL.deleteObservation(state.fieldLog, targetKey, btn.dataset.delObs);
+        saveFieldLog();
+        if (typeof onUpdate === "function") onUpdate();
+      });
+    });
+  }
+
+  async function shareTripPlan(text, title = "SnowBase Trip Plan") {
+    if (!text) return;
+    if (nativeBridge && typeof nativeBridge.shareText === "function") {
+      try {
+        await nativeBridge.shareText({ title, text, fileName: "snowbase-trip-plan.txt", mimeType: "text/plain" });
+        return;
+      } catch {}
+    }
+    if (navigator.share) {
+      try {
+        await navigator.share({ title, text });
+        return;
+      } catch {}
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("Trip plan copied to clipboard.");
+        return;
+      } catch {}
+    }
+    showToast("Copy failed — share unsupported in this browser.");
+  }
+
+  function tileCoordsFromLatLon(lat, lon, z) {
+    const n = Math.pow(2, z);
+    const x = Math.floor(((lon + 180) / 360) * n);
+    const latRad = (lat * Math.PI) / 180;
+    const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
+    return { x, y };
+  }
+
+  async function cacheTourOffline(route) {
+    if (!route || !("serviceWorker" in navigator) || !navigator.serviceWorker.controller) {
+      showToast("Offline caching requires HTTPS & active Service Worker.");
+      return;
+    }
+    const mid = getTourMidpoint(route);
+    const urls = [];
+    for (const z of [11, 12, 13]) {
+      const c = tileCoordsFromLatLon(mid.lat, mid.lon, z);
+      const r = 1;
+      for (let dx = -r; dx <= r; dx++) {
+        for (let dy = -r; dy <= r; dy++) {
+          const x = c.x + dx;
+          const y = c.y + dy;
+          urls.push(`https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/${z}/${y}/${x}`);
+          if (ML) urls.push(ML.terrariumTileUrl(x, y, z));
+        }
+      }
+    }
+    const validUrls = urls.filter(Boolean);
+    showToast(`Caching ${validUrls.length} tiles for ${route.name}…`);
+    const ch = new MessageChannel();
+    ch.port1.onmessage = (ev) => {
+      const { saved = 0, total = validUrls.length } = ev.data || {};
+      showToast(`Cached ${saved}/${total} tiles offline for ${route.name}.`);
+    };
+    navigator.serviceWorker.controller.postMessage({ type: "CACHE_TILES", urls: validUrls }, [ch.port2]);
+  }
+
+  function updateMapControlsDrawerUi() {
+    const drawer = document.getElementById("mapControlsDrawer");
+    const btn = document.getElementById("mapControlsToggleBtn");
+    const caret = document.getElementById("mapLayersCaret");
+    const sumEl = document.getElementById("mapLayersSummary");
+    const collapsed = Boolean(state.mapControlsCollapsed);
+    if (drawer) drawer.classList.toggle("is-collapsed", collapsed);
+    if (btn) btn.setAttribute("aria-expanded", String(!collapsed));
+    if (caret) caret.textContent = collapsed ? "▾" : "▴";
+    if (sumEl) {
+      const ovLabel = state.activeOverlay === "snodas" ? "SNODAS"
+        : state.activeOverlay === "radar" ? "Radar"
+        : state.activeOverlay === "future" ? "HRRR"
+        : "Clean";
+      const baseLabel = state.activeBasemap === "sat_winter" ? "Sat-W"
+        : state.activeBasemap === "sat_summer" ? "Sat-S"
+        : state.activeBasemap === "osm" ? "OSM"
+        : state.activeBasemap === "dark" ? "Dark"
+        : "Topo";
+      const extraCount =
+        (document.getElementById("toggleSlope")?.checked ? 1 : 0) +
+        (document.getElementById("toggleContours")?.checked ? 1 : 0) +
+        (document.getElementById("toggleTrails")?.checked ? 1 : 0) +
+        (document.getElementById("togglePublicLands")?.checked ? 1 : 0) +
+        state.activeScoutingIds.size;
+      sumEl.textContent = `${ovLabel} · ${baseLabel}${extraCount > 0 ? ` · +${extraCount}` : ""}`;
+    }
+  }
+
   // Map
   function updateMapLegend() {
     const rampEl = document.getElementById("mapLegendRamp");
     const noteEl = document.getElementById("snodasTimeNote");
     const overlay = state.activeOverlay || "snodas";
-    const canopyOn = Boolean(document.getElementById("toggleCanopy")?.checked);
+    const slopeOn = Boolean(document.getElementById("toggleSlope")?.checked);
     const contoursOn = Boolean(document.getElementById("toggleContours")?.checked);
     const trailsOn = Boolean(document.getElementById("toggleTrails")?.checked);
+    const landsOn = Boolean(document.getElementById("togglePublicLands")?.checked);
 
     if (rampEl) {
       const parts = [];
       if (overlay === "none") {
-        if (!canopyOn && !contoursOn && !trailsOn) parts.push(`<span>No overlay active</span>`);
+        if (!slopeOn && !contoursOn && !trailsOn && !landsOn && state.activeScoutingIds.size === 0) {
+          parts.push(`<span>No overlay active</span>`);
+        }
       } else if (overlay === "snodas") {
         parts.push(`<span class="legend-ramp"><span>NOAA Snow Depth:</span><span>0</span><span class="ramp-bar" aria-hidden="true"></span><span id="rampMax">${isImp() ? "20+ in" : "50+ cm"}</span></span>`);
       } else if (overlay === "radar") {
@@ -2490,16 +2853,31 @@
           parts.push(`<span class="legend-ramp"><span>HRRR Precip Type:</span><span class="precip-chip"><i class="precip-dot precip-rain" aria-hidden="true"></i>Rain</span><span class="precip-chip"><i class="precip-dot precip-mix" aria-hidden="true"></i>Mix</span><span class="precip-chip"><i class="precip-dot precip-snow" aria-hidden="true"></i>Snow</span></span>`);
         }
       }
-      if (canopyOn) {
-        parts.push(`<span class="legend-ramp"><span>Canopy:</span><span>0%</span><span class="ramp-bar ramp-bar-canopy" aria-hidden="true"></span><span>100%</span></span>`);
+      if (slopeOn && ML?.SLOPE_LEGEND) {
+        const chips = ML.SLOPE_LEGEND.map(s => `<span class="legend-cat-chip"><i class="legend-swatch" style="background:${esc(s.color)}" aria-hidden="true"></i>${esc(s.label)}</span>`).join("");
+        parts.push(`<span class="legend-cat-group"><strong>Slope:</strong>${chips}</span>`);
+      }
+      if (landsOn) {
+        parts.push(`<span class="legend-cat-group"><strong>Public Lands:</strong><span class="legend-cat-chip"><i class="legend-swatch" style="background:#10b981"></i>Open</span><span class="legend-cat-chip"><i class="legend-swatch" style="background:#f59e0b"></i>Restricted</span><span class="legend-cat-chip"><i class="legend-swatch" style="background:#ef4444"></i>Closed</span></span>`);
       }
       const terrainApi = getTerrainOverlaysApi();
       const activeScouting = terrainApi && typeof terrainApi.getOverlayById === "function"
         ? [...state.activeScoutingIds].map(id => terrainApi.getOverlayById(id)).filter(Boolean)
         : [];
       for (const cfg of activeScouting) {
-        const rampCls = cfg.legendClass ? ` ${esc(cfg.legendClass)}` : "";
-        parts.push(`<span class="legend-ramp" title="${esc(cfg.skiHint || cfg.description || "")}"><span>${esc(cfg.legendLabel || cfg.shortLabel || cfg.label)}:</span><span>${esc(cfg.legendLow || "Low")}</span><span class="ramp-bar${rampCls}" aria-hidden="true"></span><span>${esc(cfg.legendHigh || "High")}</span></span>`);
+        if (cfg.legendType === "categories" && Array.isArray(cfg.legendCategories)) {
+          const chips = cfg.legendCategories.map(cat => {
+            const extra = cat.hint ? ` (${cat.hint})` : (cat.range ? ` ${cat.range}` : "");
+            return `<span class="legend-cat-chip"><i class="legend-swatch" style="background:${esc(cat.color)}" aria-hidden="true"></i>${esc(cat.label)}${esc(extra)}</span>`;
+          }).join("");
+          parts.push(`<span class="legend-cat-group" title="${esc(cfg.skiHint || cfg.description || "")}"><strong>${esc(cfg.legendLabel || cfg.shortLabel)}:</strong>${chips}</span>`);
+        } else {
+          const rampCls = cfg.legendClass ? ` ${esc(cfg.legendClass)}` : "";
+          const nfChip = cfg.nonForestedColor && cfg.nonForestedLabel
+            ? `<span class="legend-cat-chip" style="margin-left:4px;"><i class="legend-swatch" style="background:${esc(cfg.nonForestedColor)}" aria-hidden="true"></i>${esc(cfg.nonForestedLabel)}</span>`
+            : "";
+          parts.push(`<span class="legend-ramp" title="${esc(cfg.skiHint || cfg.description || "")}"><span>${esc(cfg.legendLabel || cfg.shortLabel || cfg.label)}:</span><span>${esc(cfg.legendLow || "Low")}</span><span class="ramp-bar${rampCls}" aria-hidden="true"></span><span>${esc(cfg.legendHigh || "High")}</span>${nfChip}</span>`);
+        }
       }
       rampEl.className = "legend-multi";
       rampEl.innerHTML = parts.join("");
@@ -2510,22 +2888,23 @@
       if (overlay === "snodas") {
         notes.push(state.snodasValidUtc
           ? `NOAA SNODAS valid ${state.snodasValidUtc} UTC (~1 km grid, cached 1h)`
-          : "Tap any point on the map to pin & save it as a spot.");
+          : "Tap any point on the map to inspect pixel data or save a spot.");
       } else if (overlay === "radar") {
         notes.push("Live IEM NEXRAD composite reflectivity");
       } else if (overlay === "future") {
         notes.push("HRRR simulated future radar (IEM)");
       } else {
-        notes.push("Tap any point on the map to pin & save it as a spot.");
+        notes.push("Tap any point on the map to inspect pixel data or save a spot.");
       }
       if (state.activeBasemap === "sat_winter") {
         notes.push("Winter sat: HLS Sentinel-2 (30m, Jan 22, 2025) over VIIRS (Feb 2, 2026)");
       } else if (state.activeBasemap === "sat_summer") {
         notes.push("Summer sat: USGS National Map orthoimagery");
       }
-      if (canopyOn) notes.push("Tree Canopy: MRLC/USFS NLCD 2021");
+      if (slopeOn) notes.push("Slope: AWS Terrarium DEM");
       if (contoursOn) notes.push("Contours: USGS National Map");
       if (trailsOn) notes.push("Trails: OpenSnowMap / Waymarked Trails");
+      if (landsOn) notes.push("Public Lands: USGS PAD-US v3.0 (zoom ≥ 9)");
       const terrainApi = getTerrainOverlaysApi();
       if (terrainApi && typeof terrainApi.getOverlayById === "function" && state.activeScoutingIds.size > 0) {
         const attrSet = new Set();
@@ -2541,6 +2920,7 @@
       }
       noteEl.textContent = notes.join(" · ");
     }
+    updateMapControlsDrawerUi();
   }
 
   const BASEMAP_KEYS = ["topo", "osm", "dark", "sat_summer", "sat_winter"];
@@ -2666,16 +3046,101 @@
     state.baseLayers.sat_winter = L.layerGroup([satWinterViirs, satWinterHls, makeSatLabelsLayer()]);
 
     // Toggleable raster overlays (usable over any basemap including Sat Summer / Sat Winter)
-    state.canopyLayer = L.tileLayer.wms("https://www.mrlc.gov/geoserver/NLCD_Canopy/wms", {
-      layers: "mrlc_display:nlcd_tcc_conus_2021_v2021-4",
-      format: "image/png",
-      transparent: true,
-      version: "1.1.1",
-      opacity: 0.55,
-      maxZoom: 18,
-      pane: "overlayPane",
-      attribution: 'Tree Canopy: <a href="https://www.mrlc.gov/" target="_blank" rel="noopener">MRLC/USFS NLCD 2021</a>'
+    if (ML && typeof ML.computeSlopeAspect === "function") {
+      const SlopeAngleLayer = L.GridLayer.extend({
+        createTile(coords, done) {
+          const tile = document.createElement("canvas");
+          const size = this.getTileSize();
+          tile.width = size.x;
+          tile.height = size.y;
+          const img = new Image();
+          img.crossOrigin = "anonymous";
+          img.onload = () => {
+            try {
+              const off = document.createElement("canvas");
+              off.width = size.x;
+              off.height = size.y;
+              const octx = off.getContext("2d");
+              octx.drawImage(img, 0, 0, size.x, size.y);
+              const px = octx.getImageData(0, 0, size.x, size.y).data;
+              const elev = new Float32Array(size.x * size.y);
+              for (let i = 0, p = 0; i < elev.length; i++, p += 4) {
+                elev[i] = ML.decodeTerrariumElevation(px[p], px[p + 1], px[p + 2]);
+              }
+              const n = Math.pow(2, coords.z);
+              const latRad = Math.atan(Math.sinh(Math.PI * (1 - 2 * (coords.y + 0.5) / n)));
+              const latDeg = latRad * 180 / Math.PI;
+              const mpp = ML.metersPerPixelAtLat(latDeg, coords.z);
+              const { slopes } = ML.computeSlopeAspect(elev, size.x, size.y, mpp);
+              const ctx = tile.getContext("2d");
+              const out = ctx.createImageData(size.x, size.y);
+              for (let i = 0, p = 0; i < slopes.length; i++, p += 4) {
+                const rgba = ML.slopeAngleToRgba(slopes[i]);
+                out.data[p] = rgba[0];
+                out.data[p + 1] = rgba[1];
+                out.data[p + 2] = rgba[2];
+                out.data[p + 3] = rgba[3];
+              }
+              ctx.putImageData(out, 0, 0);
+            } catch {}
+            done(null, tile);
+          };
+          img.onerror = () => done(null, tile);
+          const url = ML.terrariumTileUrl(coords.x, coords.y, coords.z);
+          if (!url) { done(null, tile); return tile; }
+          img.src = url;
+          return tile;
+        }
+      });
+      state.slopeLayer = new SlopeAngleLayer({
+        maxNativeZoom: ML.TERRARIUM_MAX_ZOOM || 14,
+        maxZoom: 18,
+        pane: "overlayPane",
+        opacity: 0.72,
+        attribution: "Slope: AWS Terrarium DEM"
+      });
+    }
+
+    state.publicLandsLayer = L.geoJSON(null, {
+      style(feature) {
+        const st = ML ? ML.padusStyleForAccess(feature?.properties?.Pub_Access) : { color: "#10b981", fillColor: "#10b981", fillOpacity: 0.14, weight: 1.5 };
+        return { color: st.color, fillColor: st.fillColor, fillOpacity: st.fillOpacity, weight: st.weight };
+      },
+      onEachFeature(feature, layer) {
+        const p = feature?.properties || {};
+        const st = ML ? ML.padusStyleForAccess(p.Pub_Access) : { label: p.Pub_Access || "Unknown" };
+        const name = p.Unit_Nm || p.Mang_Name || "Protected Area";
+        layer.bindTooltip(`<strong>${esc(name)}</strong><br>${esc(st.label)}${p.Mang_Name ? ` · ${esc(p.Mang_Name)}` : ""}`, { sticky: true });
+      }
     });
+
+    const refreshPublicLands = async () => {
+      const cb = document.getElementById("togglePublicLands");
+      if (!cb?.checked || !state.publicLandsLayer || !ML) return;
+      if (map.getZoom() < 9) {
+        state.publicLandsLayer.clearLayers();
+        return;
+      }
+      const b = map.getBounds();
+      const url = ML.buildPadusQueryUrl({
+        west: b.getWest(),
+        south: b.getSouth(),
+        east: b.getEast(),
+        north: b.getNorth()
+      }, { limit: 180 });
+      if (!url) return;
+      if (state.padusAbort) state.padusAbort.abort();
+      const ctrl = new AbortController();
+      state.padusAbort = ctrl;
+      try {
+        const res = await fetch(url, { signal: ctrl.signal });
+        if (!res.ok) return;
+        const geo = await res.json();
+        if (ctrl.signal.aborted || !cb.checked) return;
+        state.publicLandsLayer.clearLayers();
+        if (geo && Array.isArray(geo.features)) state.publicLandsLayer.addData(geo);
+      } catch {}
+    };
 
     const UsgsContoursLayer = L.TileLayer.extend({
       getTileUrl(coords) {
@@ -2731,9 +3196,25 @@
       sync();
       cb.addEventListener("change", sync);
     };
-    bindRasterOverlayToggle("toggleCanopy", "canopyLayer");
+    bindRasterOverlayToggle("toggleSlope", "slopeLayer");
     bindRasterOverlayToggle("toggleContours", "contoursLayer");
     bindRasterOverlayToggle("toggleTrails", "trailsOverlayLayer");
+    const landsCb = document.getElementById("togglePublicLands");
+    landsCb?.addEventListener("change", () => {
+      if (landsCb.checked) {
+        if (!map.hasLayer(state.publicLandsLayer)) state.publicLandsLayer.addTo(map);
+        refreshPublicLands();
+      } else {
+        if (state.padusAbort) state.padusAbort.abort();
+        state.publicLandsLayer.clearLayers();
+        if (map.hasLayer(state.publicLandsLayer)) map.removeLayer(state.publicLandsLayer);
+      }
+      updateMapLegend();
+    });
+    map.on("moveend", () => {
+      clearTimeout(state.padusTimer);
+      state.padusTimer = setTimeout(refreshPublicLands, 260);
+    });
 
     // LANDFIRE LF2025 Forest Scouting / TreeMap overlays
     initScoutingOverlays(map);
@@ -3172,13 +3653,8 @@
     });
     setActiveOverlay(state.activeOverlay);
 
-    // Tap anywhere to drop an unsaved pin with ZERO network queries (or append vertex in tour draw mode)
-    map.on("click", (e) => {
-      const { lat, lng } = e.latlng;
-      if (state.tourDraw.active) {
-        appendTourDrawPoint(lat, lng);
-        return;
-      }
+    // Tap anywhere to drop an unsaved pin (with on-demand X-Ray pixel inspection + Save)
+    const openProbePopupAt = (lat, lng, labelText = null) => {
       if (state.probeMarker) {
         map.removeLayer(state.probeMarker);
         state.probeMarker = null;
@@ -3189,18 +3665,52 @@
       state.probeMarker = marker;
 
       const wrap = document.createElement("div");
-      wrap.style.minWidth = "205px";
+      wrap.style.minWidth = "225px";
       wrap.innerHTML = `
-        <div style="font-weight:700; font-size:13px;">${lat.toFixed(4)}, ${lng.toFixed(4)}</div>
-        <div class="meta-line" style="margin:5px 0 9px;">Unsaved point — save to fetch live snow depth &amp; forecast.</div>
-        <button type="button" class="btn btn-primary btn-sm" style="width:100%; justify-content:center;" data-save-pin="1">+ Save This Spot</button>
+        <div style="font-weight:700; font-size:13px;">${esc(labelText || `${lat.toFixed(4)}, ${lng.toFixed(4)}`)}</div>
+        <div class="meta-line" style="margin:3px 0 7px;">${labelText ? `${lat.toFixed(4)}, ${lng.toFixed(4)} · ` : ""}Unsaved point</div>
+        <div data-xray-out="1"></div>
+        <div style="display:flex; gap:6px; margin-top:8px;">
+          <button type="button" class="btn btn-sm" style="flex:1; justify-content:center;" data-xray-btn="1">Inspect Pixel</button>
+          <button type="button" class="btn btn-primary btn-sm" style="flex:1; justify-content:center;" data-save-pin="1">+ Save Spot</button>
+        </div>
       `;
       wrap.querySelector("[data-save-pin]").addEventListener("click", () => {
         map.closePopup();
         openPlaceModal(null, { lat, lon: lng });
       });
+      const xrayBtn = wrap.querySelector("[data-xray-btn]");
+      const xrayOut = wrap.querySelector("[data-xray-out]");
+      xrayBtn.addEventListener("click", async () => {
+        xrayBtn.disabled = true;
+        xrayBtn.textContent = "Inspecting…";
+        xrayOut.innerHTML = `<div class="meta-line">Querying SNODAS, elevation &amp; LANDFIRE…</div>`;
+        const terrainApi = getTerrainOverlaysApi();
+        const jobs = {
+          snodas: fetchSnodasPoint(lat, lng).catch(() => null),
+          elev: fetchElevationsForPoints([[lat, lng]]).catch(() => null),
+          cc: terrainApi?.buildIdentifyUrl ? fetch(terrainApi.buildIdentifyUrl("cc", lat, lng)).then(r => r.json()).catch(() => null) : Promise.resolve(null),
+          cbh: terrainApi?.buildIdentifyUrl ? fetch(terrainApi.buildIdentifyUrl("cbh", lat, lng)).then(r => r.json()).catch(() => null) : Promise.resolve(null),
+          evc: terrainApi?.buildIdentifyUrl ? fetch(terrainApi.buildIdentifyUrl("evc", lat, lng)).then(r => r.json()).catch(() => null) : Promise.resolve(null),
+          fbfm40: terrainApi?.buildIdentifyUrl ? fetch(terrainApi.buildIdentifyUrl("fbfm40", lat, lng)).then(r => r.json()).catch(() => null) : Promise.resolve(null)
+        };
+        const [sn, elevArr, ccJ, cbhJ, evcJ, fbfmJ] = await Promise.all([jobs.snodas, jobs.elev, jobs.cc, jobs.cbh, jobs.evc, jobs.fbfm40]);
+        const elevVal = Array.isArray(elevArr) && Number.isFinite(elevArr[0]) ? elevFromM(elevArr[0]) : "—";
+        const snVal = sn?.depthM != null ? `${depthFromM(sn.depthM, 1)}${sn.sweMm != null ? ` (SWE ${precipFromMm(sn.sweMm)})` : ""}` : "—";
+        const fmtLf = (id, j) => terrainApi?.formatIdentifyValue ? terrainApi.formatIdentifyValue(id, j?.value) : (j?.value ?? "—");
+        xrayOut.innerHTML = `<dl class="xray-grid">
+          <dt>Elev</dt><dd>${esc(elevVal)}</dd>
+          <dt>SNODAS</dt><dd>${esc(snVal)}</dd>
+          <dt>Canopy</dt><dd>${esc(fmtLf("cc", ccJ))}</dd>
+          <dt>Base Ht</dt><dd>${esc(fmtLf("cbh", cbhJ))}</dd>
+          <dt>Veg</dt><dd>${esc(fmtLf("evc", evcJ))}</dd>
+          <dt>Fuels</dt><dd>${esc(fmtLf("fbfm40", fbfmJ))}</dd>
+        </dl>`;
+        xrayBtn.textContent = "Re-inspect";
+        xrayBtn.disabled = false;
+      });
 
-      const popup = L.popup({ closeButton: true })
+      const popup = L.popup({ closeButton: true, maxWidth: 280 })
         .setLatLng([lat, lng])
         .setContent(wrap)
         .openOn(map);
@@ -3211,9 +3721,142 @@
           state.probeMarker = null;
         }
       });
+    };
+    state.openProbePopupAt = openProbePopupAt;
+
+    map.on("click", (e) => {
+      const { lat, lng } = e.latlng;
+      if (state.tourDraw.active) {
+        if (!state.recordingGps) appendTourDrawPoint(lat, lng);
+        return;
+      }
+      openProbePopupAt(lat, lng);
+    });
+
+    // Live GPS button & Search bar (3A) & Layers drawer toggle (2A)
+    initMapSearch(map);
+    updateMapControlsDrawerUi();
+    document.getElementById("mapControlsToggleBtn")?.addEventListener("click", () => {
+      state.mapControlsCollapsed = !state.mapControlsCollapsed;
+      try { localStorage.setItem(MAP_CONTROLS_COLLAPSED_KEY, state.mapControlsCollapsed ? "1" : "0"); } catch {}
+      updateMapControlsDrawerUi();
+      setTimeout(() => map.invalidateSize(), 60);
+    });
+    document.getElementById("mapGpsBtn")?.addEventListener("click", async () => {
+      const loc = await requestUserLocation().catch(() => null);
+      if (!loc) { showToast("GPS location unavailable."); return; }
+      const icon = L.divIcon({ className: "", html: `<div class="gps-pulse-dot"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] });
+      if (state.gpsMarker) state.gpsMarker.setLatLng([loc.lat, loc.lon]);
+      else state.gpsMarker = L.marker([loc.lat, loc.lon], { icon, interactive: false }).addTo(map);
+      map.flyTo([loc.lat, loc.lon], Math.max(map.getZoom(), 13), { duration: 0.6 });
     });
 
     renderMapMarkers();
+  }
+
+  function initMapSearch(map) {
+    const input = document.getElementById("mapSearchInput");
+    const clearBtn = document.getElementById("mapSearchClearBtn");
+    const resultsEl = document.getElementById("mapSearchResults");
+    if (!input || !resultsEl || !ML) return;
+
+    const closeResults = () => {
+      resultsEl.classList.add("hidden");
+      input.setAttribute("aria-expanded", "false");
+    };
+
+    const renderResults = (items) => {
+      if (!items.length) {
+        resultsEl.innerHTML = `<div class="meta-line" style="padding:8px 10px;">No matches found.</div>`;
+        resultsEl.classList.remove("hidden");
+        input.setAttribute("aria-expanded", "true");
+        return;
+      }
+      resultsEl.innerHTML = items.map((it, i) => `
+        <button type="button" class="map-search-item" role="option" data-search-idx="${i}">
+          <span style="min-width:0;">
+            <div style="font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(it.label)}</div>
+            ${it.sublabel ? `<div class="map-search-item-sub">${esc(it.sublabel)}</div>` : ""}
+          </span>
+          <span class="map-search-kind">${esc(it.kind)}</span>
+        </button>`).join("");
+      resultsEl.classList.remove("hidden");
+      input.setAttribute("aria-expanded", "true");
+      resultsEl.querySelectorAll("[data-search-idx]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const item = items[Number(btn.dataset.searchIdx)];
+          if (!item) return;
+          closeResults();
+          input.value = item.label;
+          if (clearBtn) clearBtn.classList.remove("hidden");
+          if (item.kind === "pin" && item.id) {
+            showSiteOnMap(item.id);
+          } else if (item.kind === "tour" && item.id) {
+            focusTourOnMap(item.id);
+          } else {
+            map.flyTo([item.lat, item.lon], item.zoom || 13, { duration: 0.6 });
+            setTimeout(() => {
+              if (typeof state.openProbePopupAt === "function") {
+                state.openProbePopupAt(item.lat, item.lon, item.label);
+              }
+            }, 620);
+          }
+        });
+      });
+    };
+
+    const runSearch = async () => {
+      const q = input.value.trim();
+      if (clearBtn) clearBtn.classList.toggle("hidden", !q);
+      if (q.length < 2) { closeResults(); return; }
+
+      const coords = ML.parseLatLonQuery(q);
+      if (coords) {
+        renderResults([{ kind: "coords", label: `${coords.lat.toFixed(4)}, ${coords.lon.toFixed(4)}`, sublabel: "Jump to coordinates", lat: coords.lat, lon: coords.lon, zoom: 13 }]);
+        return;
+      }
+
+      const local = ML.searchLocalItems(q, state.places, getAllTours(), 5);
+      if (local.length) renderResults(local);
+
+      const seq = ++state.searchSeq;
+      const center = map.getCenter();
+      const url = ML.buildPhotonUrl(q, { limit: 6, lat: center.lat, lon: center.lng });
+      if (!url) return;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return;
+        const geo = await res.json();
+        if (seq !== state.searchSeq) return;
+        const remote = ML.normalizePhotonResults(geo, 6);
+        renderResults([...local, ...remote]);
+      } catch {
+        if (!local.length) renderResults([]);
+      }
+    };
+
+    input.addEventListener("input", () => {
+      clearTimeout(state.searchTimer);
+      state.searchTimer = setTimeout(runSearch, 240);
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { closeResults(); input.blur(); }
+      else if (e.key === "Enter") {
+        e.preventDefault();
+        const first = resultsEl.querySelector("[data-search-idx]");
+        if (first) first.click();
+        else runSearch();
+      }
+    });
+    clearBtn?.addEventListener("click", () => {
+      input.value = "";
+      clearBtn.classList.add("hidden");
+      closeResults();
+      input.focus();
+    });
+    document.addEventListener("click", (e) => {
+      if (!resultsEl.contains(e.target) && e.target !== input) closeResults();
+    });
   }
 
   function initScoutingOverlays(map) {
@@ -3977,6 +4620,17 @@
   }
 
   function stopTourDraw() {
+    if (state.gpsWatchId != null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(state.gpsWatchId);
+      state.gpsWatchId = null;
+    }
+    state.recordingGps = false;
+    const recBtn = document.getElementById("drawRecordBtn");
+    if (recBtn) { recBtn.classList.remove("is-recording"); recBtn.textContent = "● Record GPS"; }
+    const titleEl = document.getElementById("drawModeTitle");
+    if (titleEl) titleEl.textContent = "Drawing Tour Track";
+    const hintEl = document.getElementById("drawModeHint");
+    if (hintEl) hintEl.textContent = "Tap map to add points";
     state.tourDraw.active = false;
     state.tourDraw.points = [];
     if (state.tourDraw.group && state.map) {
@@ -3985,6 +4639,49 @@
     state.tourDraw.polyline = null;
     state.tourDraw.markers = [];
     updateTourDrawBar();
+  }
+
+  function toggleGpsTrackRecording() {
+    const recBtn = document.getElementById("drawRecordBtn");
+    const titleEl = document.getElementById("drawModeTitle");
+    const hintEl = document.getElementById("drawModeHint");
+    if (state.recordingGps) {
+      if (state.gpsWatchId != null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(state.gpsWatchId);
+        state.gpsWatchId = null;
+      }
+      state.recordingGps = false;
+      if (recBtn) { recBtn.classList.remove("is-recording"); recBtn.textContent = "● Record GPS"; }
+      if (titleEl) titleEl.textContent = "Drawing Tour Track";
+      if (hintEl) hintEl.textContent = "Recording paused — tap map or Save Track";
+      return;
+    }
+    if (!navigator.geolocation) {
+      showToast("GPS geolocation not supported on this device.");
+      return;
+    }
+    state.recordingGps = true;
+    if (recBtn) { recBtn.classList.add("is-recording"); recBtn.textContent = "■ Stop GPS"; }
+    if (titleEl) titleEl.textContent = "Recording GPS Track";
+    if (hintEl) hintEl.textContent = "Auto-adding points every >12 m";
+    state.gpsWatchId = navigator.geolocation.watchPosition((pos) => {
+      const { latitude, longitude } = pos.coords;
+      const pts = state.tourDraw.points;
+      if (pts.length > 0) {
+        const prev = pts[pts.length - 1];
+        const distKm = U.haversineKm(prev[0], prev[1], latitude, longitude);
+        if (distKm < 0.012) return;
+      }
+      appendTourDrawPoint(latitude, longitude);
+      if (state.map) {
+        const icon = L.divIcon({ className: "", html: `<div class="gps-pulse-dot"></div>`, iconSize: [14, 14], iconAnchor: [7, 7] });
+        if (state.gpsMarker) state.gpsMarker.setLatLng([latitude, longitude]);
+        else state.gpsMarker = L.marker([latitude, longitude], { icon, interactive: false }).addTo(state.map);
+        state.map.panTo([latitude, longitude]);
+      }
+    }, () => {
+      showToast("GPS signal lost or permission denied.");
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
   }
 
   function appendTourDrawPoint(lat, lng) {
@@ -4498,6 +5195,7 @@
         const ld = link.isNear && link.place ? state.dataById[link.place.id] : null;
         const sampled = state.tourSamplesById[r.id];
         const proj = projByRouteId.get(r.id) || null;
+        const intel = computeTourIntel(r);
         const gpsDistKm = state.userLocation && typeof T.getRouteDistanceKm === "function"
           ? T.getRouteDistanceKm(r, state.userLocation)
           : null;
@@ -4548,6 +5246,9 @@
         }
 
         const badges = [
+          intel?.score ? `<span class="score-pill tone-${esc(intel.score.tone)}" title="${esc(intel.score.reason)}">${intel.score.score} · ${esc(intel.score.tier)}</span>` : "",
+          intel?.surface ? `<span class="pill ${intel.surface.tone === "good" ? "pill-ok" : intel.surface.tone === "bad" ? "pill-bad" : intel.surface.tone === "warn" ? "pill-warn" : "pill-intel"}">${esc(intel.surface.label)}</span>` : "",
+          (intel?.wind && intel.wind.state !== "sheltered") ? `<span class="pill ${intel.wind.impact === "warn" ? "pill-warn" : intel.wind.impact === "caution" ? "pill-powder" : "pill-intel"}">${esc(intel.wind.badge)}</span>` : "",
           r.isCustom ? `<span class="pill pill-custom">Custom</span>` : "",
           r.roundTrip ? `<span class="pill pill-ok">RT</span>` : `<span class="pill pill-muted">1-way</span>`,
           r.aspectLabel ? `<span class="pill pill-muted">${esc(r.aspectLabel)}</span>` : "",
@@ -4905,6 +5606,10 @@
     const expandedDate = state.expandedForecastDay.placeId === synthPlace.id ? state.expandedForecastDay.date : null;
     const dayTableHtml = om ? renderDayForecastTableHtml(om, primarySn, expandedDate) : "";
     const camPanelHtml = renderWebcamsPanelHtml(getWebcams(link.isNear && link.place ? link.place : synthPlace));
+    const tourIntel = computeTourIntel(route);
+    const tourIntelBarHtml = renderIntelSummaryBarHtml(tourIntel, false);
+    const tourSnodasIn = Number.isFinite(primarySn?.depthM) ? primarySn.depthM * 39.3700787 : null;
+    const tourFieldLogHtml = renderFieldLogPanelHtml(`tour:${route.id}`, tourSnodasIn);
 
     const flagsHtml = (route.flags || []).map(fl => `<span class="pill ${fl === "custom" ? "pill-custom" : "pill-muted"}">${esc(fl)}</span>`).join(" ");
     const skimomapLink = route.url
@@ -4916,6 +5621,7 @@
 
     body.innerHTML = `
       ${nwsDetailHtml}
+      ${tourIntelBarHtml}
       ${resortDetailHtml}
 
       <div class="tour-metrics">
@@ -4960,6 +5666,8 @@
 
       ${dayTableHtml}
 
+      ${tourFieldLogHtml}
+
       <div class="tour-context-grid">
         <div class="tour-context-item"><strong>Pitch &amp; Cover Context (${esc(ctx.pitchLabel)}):</strong> ${esc(ctx.coverNote)}</div>
         <div class="tour-context-item"><strong>Aspect &amp; Retention (${esc(ctx.aspectLabel)}):</strong> ${esc(ctx.aspectNote)}</div>
@@ -4983,6 +5691,10 @@
     backdrop.scrollTop = savedScrollTop;
 
     document.getElementById("tourSampleBtn")?.addEventListener("click", () => sampleTourSnodas(route.id, { force: true }));
+    bindFieldLogInteractions(body, `tour:${route.id}`, tourSnodasIn, () => {
+      renderTours();
+      renderTourDetailBody(route);
+    });
     if (om) bindDayHourlyInteractions(body, synthPlace.id, () => renderTourDetailBody(route));
 
     // Populate multi-model comparison asynchronously (guarded against stale open tour ID)
@@ -5302,6 +6014,65 @@
     const p = state.places.find(x => x.id === state.openDetailId);
     if (p) openPlaceModal(p);
   });
+  document.getElementById("drawRecordBtn")?.addEventListener("click", toggleGpsTrackRecording);
+  document.getElementById("detailShareBtn")?.addEventListener("click", () => {
+    const place = state.places.find(p => p.id === state.openDetailId);
+    const d = place ? state.dataById[place.id] : null;
+    if (!place || !FL) return;
+    const intel = d ? computeSpotIntel(place, d) : null;
+    const baseM = d?.snodas?.depthM ?? d?.om?.current?.snowDepthM ?? null;
+    const link = FL.encodeDeepLink({ type: "pin", id: place.id });
+    const url = location.protocol.startsWith("http") ? `${location.origin}${location.pathname}${link}` : "";
+    const txt = FL.formatTripPlanText({
+      name: place.name,
+      zone: place.note || "",
+      lat: place.lat,
+      lon: place.lon,
+      baseIn: baseM != null ? baseM * 39.3700787 : null,
+      surfaceLabel: intel?.surface?.label || "",
+      slrLabel: intel?.slr?.shortLabel || "",
+      snow48In: d?.om ? (d.om.snow48Cm || 0) * 0.393700787 : null,
+      snow10In: d?.om ? (d.om.totalSnow10Cm || 0) * 0.393700787 : null,
+      nwsEvents: (d?.nwsAlerts || []).map(a => a.event),
+      url
+    }, isImp());
+    shareTripPlan(txt, `${place.name} Snow Report`);
+  });
+  document.getElementById("tourShareBtn")?.addEventListener("click", () => {
+    const route = getTourById(state.openTourId);
+    if (!route || !FL) return;
+    const mid = getTourMidpoint(route);
+    const proj = getTourProjection(route);
+    const intel = computeTourIntel(route);
+    const link = getTourLinkedPlace(route);
+    const ld = link.isNear && link.place ? state.dataById[link.place.id] : null;
+    const om = ld?.om || state.tourSamplesById[route.id]?.om || null;
+    const hash = FL.encodeDeepLink({ type: "tour", id: route.id });
+    const url = location.protocol.startsWith("http") ? `${location.origin}${location.pathname}${hash}` : "";
+    const txt = FL.formatTripPlanText({
+      name: route.name,
+      zone: route.zone || "",
+      lat: mid.lat,
+      lon: mid.lon,
+      baseIn: proj?.adjStartM != null ? proj.adjStartM * 39.3700787 : null,
+      adjNote: proj?.aspect?.aspect ? `${proj.aspect.aspect} aspect-adj.` : "",
+      score: intel?.score?.score ?? null,
+      scoreTier: intel?.score?.tier || "",
+      scoreReason: intel?.score?.reason || "",
+      surfaceLabel: intel?.surface?.label || "",
+      windLabel: intel?.wind?.label || "",
+      slrLabel: intel?.slr?.shortLabel || "",
+      snow48In: om ? (om.snow48Cm || 0) * 0.393700787 : null,
+      snow10In: om ? (om.totalSnow10Cm || 0) * 0.393700787 : null,
+      nwsEvents: (ld?.nwsAlerts || []).map(a => a.event),
+      url
+    }, isImp());
+    shareTripPlan(txt, `${route.name} Trip Plan`);
+  });
+  document.getElementById("tourOfflineBtn")?.addEventListener("click", () => {
+    const route = getTourById(state.openTourId);
+    if (route) cacheTourOffline(route);
+  });
   document.getElementById("deleteFromDetailBtn")?.addEventListener("click", () => {
     if (state.openDetailId) deletePlaceById(state.openDetailId);
   });
@@ -5508,6 +6279,26 @@
       initMap();
     } catch (err) {
       console.warn("Map failed to initialize:", err);
+    }
+
+    // Service Worker for offline shell + tile cache (HTTPS / localhost only)
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1")) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+
+    // Deep link handling (#tour=..., #pin=..., #ll=lat,lon,z)
+    if (FL && location.hash) {
+      const target = FL.decodeDeepLink(location.hash);
+      if (target?.type === "tour" && target.id) {
+        setTimeout(() => openTourDetail(target.id), 150);
+      } else if (target?.type === "pin" && target.id) {
+        setTimeout(() => openDetail(target.id), 350);
+      } else if (target?.type === "ll" && state.map) {
+        state.map.setView([target.lat, target.lon], target.zoom || 13);
+        if (typeof state.openProbePopupAt === "function") {
+          setTimeout(() => state.openProbePopupAt(target.lat, target.lon), 250);
+        }
+      }
     }
   }
 

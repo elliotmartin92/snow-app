@@ -5,7 +5,7 @@ const path = require("path");
 
 const root = path.resolve(__dirname, "..");
 const outDir = path.join(root, "www");
-const filesToCopy = ["index.html", "manifest.webmanifest"];
+const filesToCopy = ["index.html", "manifest.webmanifest", "sw.js"];
 
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
