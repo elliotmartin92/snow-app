@@ -1,0 +1,68 @@
+{
+  "experimentName": "snodas-forward-model-eval",
+  "startDate": "2026-12-31",
+  "endDate": "2027-01-10",
+  "timezone": "America/New_York",
+  "models": [
+    "best_match",
+    "gfs_seamless",
+    "ecmwf_ifs025",
+    "icon_seamless",
+    "gem_seamless"
+  ],
+  "includeEnsemble": true,
+  "sites": [
+    {
+      "id": "algonquin-north-bowl",
+      "name": "Algonquin North Bowl (Adirondacks)",
+      "sourceType": "tour",
+      "sourceRef": "routes-data:6490 (basePt)",
+      "lat": 44.18043,
+      "lon": -73.96624
+    },
+    {
+      "id": "lab-hollow",
+      "name": "Lab Hollow",
+      "sourceType": "saved_place",
+      "sourceRef": "DEFAULT_PLACES:lab-hollow",
+      "lat": 42.7860,
+      "lon": -76.0460
+    },
+    {
+      "id": "van-neel",
+      "name": "Van Neel",
+      "sourceType": "saved_place",
+      "sourceRef": "DEFAULT_PLACES:van-neel",
+      "lat": 42.5131,
+      "lon": -77.2652
+    },
+    {
+      "id": "vt-mansfield-scan",
+      "name": "Mount Mansfield SCAN (Northern VT, mid-mtn)",
+      "sourceType": "external_stake",
+      "sourceRef": "USDA NRCS AWDB 2041:VT:SCAN (2,310 ft, Chittenden County)",
+      "lat": 44.53512,
+      "lon": -72.83462,
+      "elevFt": 2310,
+      "groundTruth": {
+        "type": "usda_awdb_scan",
+        "stationTriplet": "2041:VT:SCAN",
+        "dataTimeZone": -5
+      }
+    },
+    {
+      "id": "vt-lye-brook-scan",
+      "name": "Lye Brook SCAN (Southern VT, mid-mtn)",
+      "sourceType": "external_stake",
+      "sourceRef": "USDA NRCS AWDB 2042:VT:SCAN (2,440 ft, Bennington County)",
+      "lat": 43.05723,
+      "lon": -73.03892,
+      "elevFt": 2440,
+      "groundTruth": {
+        "type": "usda_awdb_scan",
+        "stationTriplet": "2042:VT:SCAN",
+        "dataTimeZone": -5
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "baseCommit": "e9bd622061367c77b1858a57c34b7530b7e7c2ad",
+  "files": {
+    "tours.js": {
+      "sha256": "64572fdd208cb3d85848fcc37fd56e81937a7703c6879af88a5bfbde76191312",
+      "source": "js/tours.js"
+    },
+    "units.js": {
+      "sha256": "0ebffe643ae2b6992cc9c688cbd87f037549332675d48f1783d21e66e7324d8b",
+      "source": "js/units.js"
+    },
+    "snow-math.js": {
+      "sha256": "627f7e65f7ffd2b1eb4c70c050b5eca520909adc7b3aea0a19a6acedad3df047",
+      "source": "js/snow-math.js"
+    }
+  },
+  "frozenAtUtc": "2026-12-31T15:36:44.8362446Z"
+}

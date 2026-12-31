@@ -666,6 +666,8 @@
       const edVals = ds.map(d => d.endDepthM);
       const edMM = minMax(edVals);
       const edMed = median(edVals);
+      const endDepthMemberCount = edVals.filter(v => v != null && Number.isFinite(v)).length;
+      const snowfallMemberCount = sfVals.filter(v => v != null && Number.isFinite(v)).length;
       const deltaVals = ds.map(d => d.deltaFromStartM);
       const deltaMM = minMax(deltaVals);
       const deltaMed = median(deltaVals);
@@ -726,6 +728,8 @@
         rawEndDepthM: rawEdMed,
         endDepthMinM: edMM.min,
         endDepthMaxM: edMM.max,
+        endDepthMemberCount,
+        snowfallMemberCount,
         deltaFromStartM: deltaMed,
         deltaFromStartMinM: deltaMM.min,
         deltaFromStartMaxM: deltaMM.max,

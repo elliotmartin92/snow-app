@@ -2069,13 +2069,17 @@
       const slrTxt = day.snowfallCm > 0.05
         ? `<span title="${esc(`Temp-adjusted ~${day.slrRatio}:1: ${snowFromCm(day.slrSnowCm)} (${day.snowQuality})`)}">${day.slrRatio}:1 <span class="meta-line">${esc(snowFromCm(day.slrSnowCm, 1))}</span></span>`
         : `<span class="meta-line">—</span>`;
+      const totalMembers = Array.isArray(om.ensembleModels) ? om.ensembleModels.length : 0;
+      const memberTag = (om.isEnsemble && totalMembers > 0 && Number.isFinite(day.endDepthMemberCount) && day.endDepthMemberCount < totalMembers)
+        ? ` <span class="meta-line" title="${esc(`Only ${day.endDepthMemberCount} of ${totalMembers} ensemble models report snow depth on this day`)}">(${day.endDepthMemberCount}/${totalMembers})</span>`
+        : "";
       const rowHtml = `<tr class="day-row${isExpanded ? " is-expanded" : ""}" data-day-date="${esc(day.date)}" tabindex="0" role="button" aria-expanded="${isExpanded}" aria-label="${esc(`${U.fmtDayShort(day.date)} hourly forecast`)}">
         <td><span class="day-cell-inner">${chevronSvg}<strong>${esc(U.fmtDayShort(day.date))}</strong></span></td>
         <td>${wmoIconSvg(day.code, { size: 15 })} ${esc(wText)}</td>
         <td class="num">${esc(tempFromC(day.tMinC))} / ${esc(tempFromC(day.tMaxC))}</td>
         <td class="num" style="color:${day.rainRisk ? "var(--warn)" : day.snowfallCm > 0.25 ? "var(--accent)" : "var(--muted)"}; font-weight:600;">${esc(snowFromCm(day.snowfallCm))}${spreadTxt}</td>
         <td class="num">${slrTxt}</td>
-        <td class="num" title="${esc(Number.isFinite(day.rawEndDepthM) ? `Raw OM depth: ${depthFromM(day.rawEndDepthM)}` : "")}">${esc(depthFromM(projectedDayDepthM(day, sn)))}</td>
+        <td class="num" title="${esc(Number.isFinite(day.rawEndDepthM) ? `Raw OM depth: ${depthFromM(day.rawEndDepthM)}` : "")}">${esc(depthFromM(projectedDayDepthM(day, sn)))}${memberTag}</td>
         <td class="num">${esc(precipFromMm(day.precipMm))}${day.precipProb != null ? ` <span class="meta-line">${day.precipProb}%</span>` : ""}</td>
         <td class="num">${esc(windFromKmh(day.windMaxKmh))} <span class="meta-line">g ${esc(windFromKmh(day.gustMaxKmh))}</span></td>
         <td class="num" style="color:${flWarn ? "var(--warn)" : "var(--good)"};">${esc(flText)}</td>
@@ -2527,10 +2531,10 @@
     const snow48In = (om.snow48Cm || 0) * 0.393700787;
     const snow24In = (om.days?.[0]?.snowfallCm || 0) * 0.393700787;
     const rainRisk48 = Boolean(om.days?.slice(0, 2).some(x => x.rainRisk));
-    const maxTempC = om.days?.[0]?.maxTempC ?? om.current?.tempC ?? null;
-    const minTempC = om.days?.[0]?.minTempC ?? om.current?.tempC ?? null;
+    const maxTempC = om.days?.[0]?.tMaxC ?? om.days?.[0]?.maxTempC ?? om.current?.tempC ?? null;
+    const minTempC = om.days?.[0]?.tMinC ?? om.days?.[0]?.minTempC ?? om.current?.tempC ?? null;
     const pastRainEvents = Array.isArray(d.aspectHistory)
-      ? d.aspectHistory.filter(h => (h.precipMm || 0) >= 2 && (h.maxTempC || 0) > 1.5).length
+      ? d.aspectHistory.filter(h => (h.precipMm || 0) >= 2 && (h.tMaxC ?? h.maxTempC ?? -99) > 1.5).length
       : 0;
     const slr = SI.estimateSlr({
       tempC: Number.isFinite(om.upcomingQualityTempC) ? om.upcomingQualityTempC : om.current?.tempC,
@@ -2569,8 +2573,8 @@
     const snow48In = om ? (om.snow48Cm || 0) * 0.393700787 : 0;
     const snow24In = om ? (om.days?.[0]?.snowfallCm || 0) * 0.393700787 : 0;
     const rainRisk48 = Boolean(om?.days?.slice(0, 2).some(x => x.rainRisk));
-    const maxTempC = om?.days?.[0]?.maxTempC ?? om?.current?.tempC ?? null;
-    const minTempC = om?.days?.[0]?.minTempC ?? om?.current?.tempC ?? null;
+    const maxTempC = om?.days?.[0]?.tMaxC ?? om?.days?.[0]?.maxTempC ?? om?.current?.tempC ?? null;
+    const minTempC = om?.days?.[0]?.tMinC ?? om?.days?.[0]?.minTempC ?? om?.current?.tempC ?? null;
     const windSpeedKmh = om?.current?.windKmh ?? null;
     const windFromDeg = om?.current?.windDir ?? null;
     const slr = om ? SI.estimateSlr({
@@ -2582,8 +2586,9 @@
     }) : null;
     const wind = SI.classifyWindExposure(route.aspectDeg ?? route.aspectLabel ?? null, windFromDeg, windSpeedKmh);
     const minCoverIn = (route.p90SlopeDeg || 0) >= 22 ? 10 : 8;
-    const pastRainEvents = Array.isArray(ld?.aspectHistory)
-      ? ld.aspectHistory.filter(h => (h.precipMm || 0) >= 2 && (h.maxTempC || 0) > 1.5).length
+    const histForRain = (Array.isArray(sampled?.aspectHistory) && sampled.aspectHistory.length ? sampled.aspectHistory : null) || ld?.aspectHistory;
+    const pastRainEvents = Array.isArray(histForRain)
+      ? histForRain.filter(h => (h.precipMm || 0) >= 2 && (h.tMaxC ?? h.maxTempC ?? -99) > 1.5).length
       : 0;
     const surface = om ? SI.classifySurfaceState({
       baseIn,

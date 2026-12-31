@@ -1,0 +1,55 @@
+name: SNODAS Forward Model Evaluation
+
+on:
+  schedule:
+    # Daily at 13:00 UTC (08:00 EST), safely after NOAA publishes 06:00 UTC SNODAS
+    - cron: "0 13 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  collect-snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check experiment date window
+        id: window
+        run: |
+          TODAY=$(date -u +%Y-%m-%d)
+          echo "today=$TODAY"
+          if [[ "$TODAY" > "2027-01-11" && "${{ github.event_name }}" == "schedule" ]]; then
+            echo "active=false" >> "$GITHUB_OUTPUT"
+            echo "Experiment window ended (2027-01-11); skipping scheduled run."
+          else
+            echo "active=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout
+        if: steps.window.outputs.active == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        if: steps.window.outputs.active == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Collect daily snapshot & rebuild report
+        if: steps.window.outputs.active == 'true'
+        run: |
+          node experiments/snodas-eval/collect.js
+          node experiments/snodas-eval/report.js --write
+
+      - name: Commit updated experiment data
+        if: steps.window.outputs.active == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add experiments/snodas-eval/snapshots.jsonl experiments/snodas-eval/observations.csv experiments/snodas-eval/forecasts.csv experiments/snodas-eval/REPORT.md
+          if git diff --cached --quiet; then
+            echo "No new changes to commit."
+          else
+            git commit -m "chore(snodas-eval): daily snapshot $(date -u +%Y-%m-%d)"
+            git push
+          fi

@@ -1,0 +1,10 @@
+valid_date,site_id,site_name,snodas_depth_m,snodas_depth_in,snodas_swe_mm,water_pct,snodas_valid_utc,stake_source,stake_depth_06z_in,stake_depth_latest_in,snodas_minus_stake_in,om_best_match_cur_in,om_minus_stake_in,captured_at_utc
+2026-12-29,vt-lye-brook-scan,"Lye Brook SCAN (Southern VT, mid-mtn)",,,,,,usda_awdb_scan,4,,,,,2026-12-31T15:37:36.816Z
+2026-12-29,vt-mansfield-scan,"Mount Mansfield SCAN (Northern VT, mid-mtn)",,,,,,usda_awdb_scan,1,,,,,2026-12-31T15:37:36.816Z
+2026-12-30,vt-lye-brook-scan,"Lye Brook SCAN (Southern VT, mid-mtn)",,,,,,usda_awdb_scan,6,,,,,2026-12-31T15:37:36.816Z
+2026-12-30,vt-mansfield-scan,"Mount Mansfield SCAN (Northern VT, mid-mtn)",,,,,,usda_awdb_scan,6,,,,,2026-12-31T15:37:36.816Z
+2026-12-31,algonquin-north-bowl,Algonquin North Bowl (Adirondacks),0.37,14.57,61,16.5,2026-12-31T06:00:00Z,,,,,19.29,,2026-12-31T15:37:36.816Z
+2026-12-31,lab-hollow,Lab Hollow,0.2,7.87,33,16.5,2026-12-31T06:00:00Z,,,,,12.99,,2026-12-31T15:37:36.816Z
+2026-12-31,van-neel,Van Neel,0.11,4.33,17,15.5,2026-12-31T06:00:00Z,,,,,1.97,,2026-12-31T15:37:36.816Z
+2026-12-31,vt-lye-brook-scan,"Lye Brook SCAN (Southern VT, mid-mtn)",0.24,9.45,51,21.3,2026-12-31T06:00:00Z,usda_awdb_scan,8,7,1.45,8.27,0.27,2026-12-31T15:37:36.816Z
+2026-12-31,vt-mansfield-scan,"Mount Mansfield SCAN (Northern VT, mid-mtn)",0.3,11.81,53,17.7,2026-12-31T06:00:00Z,usda_awdb_scan,13,12,-1.19,18.5,5.5,2026-12-31T15:37:36.816Z
